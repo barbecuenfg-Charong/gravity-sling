@@ -65,6 +65,7 @@ __r(${JSON.stringify(ENTRY)});
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="dark">
+<link rel="icon" href="data:,">
 <title>逃逸太阳系 · Gravity Sling</title>
 <style>
 ${css}</style>
