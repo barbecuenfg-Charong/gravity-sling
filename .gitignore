@@ -1,0 +1,13 @@
+# Local-only materials (contain Feishu doc tokens, local paths or internal snapshots) — kept on disk, not in git
+/交接/
+/inputs/
+/AGENTS.md
+
+# Local test evidence & screenshots (67 MB, contains local file:/// paths)
+/evidence/
+
+# Misc
+node_modules/
+*.log
+.DS_Store
+Thumbs.db
