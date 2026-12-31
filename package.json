@@ -8,6 +8,9 @@
     "test": "node --test \"tests/**/*.test.js\"",
     "e2e": "node tools/e2e.mjs",
     "verify:guides": "node tools/verify-guides.mjs",
+    "verify:ipad": "node tools/verify-ipad.mjs",
+    "verify:mobile": "node tools/verify-mobile.mjs",
+    "verify:touch": "npm run verify:ipad && npm run verify:mobile",
     "solve": "node tools/solver.mjs",
     "check": "npm run build && npm test && npm run e2e"
   },

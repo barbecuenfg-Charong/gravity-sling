@@ -38,8 +38,33 @@ let S;                       // game state (created in boot)
 let ui, R, sfx, relay;               // relay: the flow of the first chapter (G01-G05)
 
 // ---------------------------------------------------------------- state helpers
+function isIPadUA() {
+  if (typeof navigator === 'undefined') return false;
+  return /iPad/.test(navigator.userAgent || '') || (/Macintosh/.test(navigator.userAgent || '') && (navigator.maxTouchPoints || 0) > 1);
+}
+function inTabletMode(w, h) {
+  if (isIPadUA()) return true;
+  const coarse = typeof matchMedia !== 'undefined' && matchMedia('(pointer:coarse)').matches;
+  if (!coarse) return false;
+  return (w >= 700 && w <= 1440 && h >= 500) || (Math.min(w, h) >= 600 && Math.max(w, h) <= 1400);
+}
+function inMobileMode(w, h) {
+  if (inTabletMode(w, h)) return false;             // iPad portrait stays in t-mode, never phone-compact m-mode
+  const coarse = typeof matchMedia !== 'undefined' && matchMedia('(pointer:coarse)').matches;
+  return w <= 700 || (coarse && h > w && w <= 960);
+}
+/** Free canvas rectangle between the measured flow-docked top bar and bottom control dock (tablet / phone mode). */
+function safeFrame() {
+  const W = R ? R.width : 768, H = R ? R.height : 1024;
+  if (!S || !(S.mMode || S.tMode)) return { x: 0, y: 0, w: W, h: H, cx: W / 2, cy: H / 2 };
+  const td = root.querySelector('#topDock'), bd = root.querySelector('#bottomDock');
+  const y0 = td ? Math.min(H * 0.38, Math.max(0, td.getBoundingClientRect().bottom)) : 0;
+  const y1 = bd ? Math.max(y0 + 100, Math.min(H, bd.getBoundingClientRect().top)) : H;
+  return { x: 8, y: y0 + 4, w: W - 16, h: Math.max(90, y1 - y0 - 8), cx: W / 2, cy: (y0 + y1) / 2 };
+}
 function setScreen(name) {
   S.screen = name;
+  if (S.mMode || S.tMode) S.camSnap = true;
   S.exitArm = 0;                                    // any screen change disarms the flight-exit confirmation
   const map = { title: 'scrTitle', map: 'scrMap', brief: 'scrBrief', result: 'scrResult' };
   const card = !!(S.modal || map[name]);            // a dialog is up: the in-flight HUD steps aside
@@ -392,7 +417,11 @@ function updateAimHud() {
   }
   ui.status(status, kind, pulse);
   ui.el.btnAimReset.style.display = S.level.lockAim ? 'none' : '';     // nothing to reset on an issued plan
-  ui.hint(S.level.lockAim
+  if (S.mMode || S.tMode) {
+    ui.hint(S.level.lockAim
+      ? `<b>出发方案已定</b> · 点下方「发射」出发<br>${S.level.hint || ''}`
+      : `<b>拖动画面瞄准</b>${S.level.aimDir != null ? '速度（方向已定）' : '方向与力度'}${S.level.window ? ' · 底部滑块/按钮选<b>出发日期</b>' : ''}<br>${S.level.hint || ''}`);
+  } else ui.hint(S.level.lockAim
     ? `<b>出发方案已定</b> · <kbd>回车</kbd> 发射<br>${S.level.hint || ''}`
     : `<b>拖动${launchName()}</b>甩出探测器${S.level.aimDir != null ? '（方向已定，拖的是速度）' : ''} · ${S.level.aimDir != null ? '' : '<kbd>←</kbd><kbd>→</kbd> 方向 · '}<kbd>↑</kbd><kbd>↓</kbd> 速度 · <kbd>回车</kbd> 发射${S.level.window ? ' · 底部选<b>出发日期</b>（滑块/±天/<kbd>[</kbd><kbd>]</kbd>）' : ''}<br>${S.level.hint || ''}`);
 }
@@ -712,7 +741,11 @@ function pauseToggle() {
 // ---------------------------------------------------------------- input
 function onDown(e) {
   gesture();
-  if (relay.active() && relay.down(e)) { try { e.target.setPointerCapture(e.pointerId); } catch (err) { /* not fatal */ } return; }
+  if (relay.active()) {
+    if (relay.down(e)) { try { e.target.setPointerCapture(e.pointerId); } catch (err) { /* not fatal */ } }
+    return;                                              // relay canvas never falls through into classic aim state
+  }
+  if (S.drag) return;                                    // a second finger or palm never steals an active drag
   if (e.button != null && e.button > 0) return;
   if (S.screen === 'aim') {
     if (S.level.lockAim) { ui.toast('出发方案已定 · 按「发射」出发，到近火点再点火', '', 2200); return; }   // the issued plan is the plan
@@ -751,7 +784,7 @@ function onMove(e) {
   const d = S.drag;
   if (!d || d.id !== e.pointerId) return;
   if (d.scr !== S.screen) return cancelDrag();          // the screen changed under the pointer (R, Esc, ✕ 重试)
-  if (e.buttons === 0) return endDrag(e, true);         // the release was lost (alt-tab, another window): nothing is committed
+  if (e.buttons === 0 && e.pointerType !== 'touch') return endDrag(e, true); // mouse release lost outside window; touch ends on pointerup/cancel
   if (d.kind === 'aim') return moveAim(e.clientX, e.clientY);
   const dx = e.clientX - d.sx, dy = e.clientY - d.sy;
   // the mapping uses the camera as it was when the probe was grabbed (and the view is held still
@@ -847,7 +880,50 @@ function setTime(day) {
 // ---------------------------------------------------------------- camera + render
 function aimCamera(out) {
   const f = aimMod.launchFrame(S.L, S.t0Day * DAY);
-  const W = R.width, H = R.height, availH = H - 150;
+  const W = R.width, H = R.height;
+  if (S.mMode || S.tMode) {                        // fit launch + route (+ target ring) + screen label margins inside safe frame
+    const sf = safeFrame();
+    let x0 = f.pos[0] - 0.4, x1 = f.pos[0] + 0.4, y0 = f.pos[1] - 0.4, y1 = f.pos[1] + 0.4;
+    if (S.preview && S.preview.tr && S.preview.tr.ok) {
+      const tr = S.preview.tr, n = tr.n, step = Math.max(1, Math.floor(n / 180));
+      for (let k = 0; k < n; k += step) { if (tr.X[k] < x0) x0 = tr.X[k]; if (tr.X[k] > x1) x1 = tr.X[k]; if (tr.Y[k] < y0) y0 = tr.Y[k]; if (tr.Y[k] > y1) y1 = tr.Y[k]; }
+    }
+    if (S.focus && S.L.byId[S.focus]) {
+      const b = S.L.byId[S.focus], th = b.phase0 + b.omega * (S.t0Day * DAY), bx = b.a * Math.cos(th), by = b.a * Math.sin(th), pad = b.soi * 0.8;
+      x0 = Math.min(x0, bx - pad); x1 = Math.max(x1, bx + pad); y0 = Math.min(y0, by - pad); y1 = Math.max(y1, by + pad);
+    }
+    const mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
+    // screen offsets from world-mid at zoom 1 (y is inverted on screen): ox = x - mx, oy = -(y - my)
+    const ox0 = x0 - mx, ox1 = x1 - mx, oy0 = -(y1 - my), oy1 = -(y0 - my);
+    // reserve screen label space: right +145px for "按住拖动", top +74px for guide arrow, bottom +34px, left +28px
+    const availW = Math.max(60, sf.w - 175), availH = Math.max(40, sf.h - 110);
+    const zoom = clamp(Math.min(availW / Math.max(0.8, ox1 - ox0), availH / Math.max(0.8, oy1 - oy0)), 4, 180);
+    const Lx = (sf.x + 14) - ox0 * zoom, Rx = (sf.x + sf.w - 145) - ox1 * zoom;
+    const Ly = (sf.y + 44) - oy0 * zoom, Ry = (sf.y + sf.h - 28) - oy1 * zoom;
+    const Cx = (Lx + Rx) / 2, Cy = (Ly + Ry) / 2;
+    out.zoom = zoom; out.tilt = 1; out.rot = 0;
+    out.x = mx - (Cx - W / 2) / zoom;
+    out.y = my + (Cy - H / 2) / zoom;
+    // Screen-space safety pass: keep every curve point inside the frame AND reserve launch's own label box
+    // (prograde guide label above Earth ~70px, "按住拖动" to the right ~140px) so topDock never covers labels.
+    const sxOf = (wx, wy) => [W / 2 + (wx - out.x) * zoom, H / 2 - (wy - out.y) * zoom];
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    const addBox = (wx, wy, l, t, r, b) => { const [sx, sy] = sxOf(wx, wy); minX = Math.min(minX, sx - l); maxX = Math.max(maxX, sx + r); minY = Math.min(minY, sy - t); maxY = Math.max(maxY, sy + b); };
+    if (S.preview && S.preview.tr && S.preview.tr.ok) {
+      const tr = S.preview.tr, n = tr.n, step = Math.max(1, Math.floor(n / 120));
+      for (let k = 0; k < n; k += step) addBox(tr.X[k], tr.Y[k], 16, 16, 16, 16);
+    }
+    addBox(f.pos[0], f.pos[1], 28, 74, 145, 34);
+    if (S.focus && S.L.byId[S.focus]) {
+      const b = S.L.byId[S.focus], th = b.phase0 + b.omega * (S.t0Day * DAY);
+      addBox(b.a * Math.cos(th), b.a * Math.sin(th), 30, 30, 30, 30);
+    }
+    const leftLim = sf.x + 6, rightLim = sf.x + sf.w - 6, topLim = sf.y + 6, botLim = sf.y + sf.h - 6;
+    const dx = ((leftLim - minX) + (rightLim - maxX)) / 2, dy = ((topLim - minY) + (botLim - maxY)) / 2;
+    out.x -= dx / zoom; out.y += dy / zoom;
+    return;
+  }
+  const availH = H - 150;
   const rl = S.L.launch.a || 1;                    // the launch pad's distance from what everything orbits
   const rot = -f.theta;
   let zoom, px = 0.72;
@@ -895,7 +971,13 @@ function updateCamera(dt) {
     t.x = s.x + (b ? (b.a * Math.cos(th) - s.x) * k : 0); t.y = s.y + (b ? (b.a * Math.sin(th) - s.y) * k : 0);
     t.zoom = tz; t.tilt = 0.76; t.rot = 0.25;
   }
-  const kp = 1 - Math.exp(-dt * 2.6), kz = 1 - Math.exp(-dt * 1.9), kr = 1 - Math.exp(-dt * 2.2), kt = 1 - Math.exp(-dt * 1.6);
+  if ((S.mMode || S.tMode) && (S.screen === 'flight' || S.screen === 'result')) {
+    const sf = safeFrame();                        // center on the free middle rectangle, not full screen midpoint
+    t.x -= (sf.cx - R.width / 2) / t.zoom; t.y += (sf.cy - R.height / 2) / (t.zoom * t.tilt);
+  }
+  const edt = (S.camSnap && !S.drag) ? 10 : dt;
+  if (S.camSnap && !S.drag) S.camSnap = false;
+  const kp = 1 - Math.exp(-edt * 2.6), kz = 1 - Math.exp(-edt * 1.9), kr = 1 - Math.exp(-edt * 2.2), kt = 1 - Math.exp(-edt * 1.6);
   c.x += (t.x - c.x) * kp; c.y += (t.y - c.y) * kp;
   c.zoom = c.zoom * Math.pow(t.zoom / c.zoom, kz);
   let dr = t.rot - c.rot; dr = Math.atan2(Math.sin(dr), Math.cos(dr));       // shortest way round
@@ -1141,29 +1223,56 @@ function boot() {
     },
   });
   if (unreadable != null) ui.toast('存档读不出来：原文已另存备份（gravity-sling.save.broken），本次从新存档开始', 'warn', 8000);
-  relay = relayMod.createRelay({ S: () => S, ui: () => ui, R: () => R, sfx: () => sfx, persist, setScreen, qs, fmtTime, levels: () => LEVELS });
+  relay = relayMod.createRelay({ S: () => S, ui: () => ui, R: () => R, sfx: () => sfx, persist, setScreen, qs, fmtTime, levels: () => LEVELS, safeFrame });
   applySettings();
   if (!st) ui.toast('这个浏览器不让游戏保存进度：可用「设置 → 生成存档码」带走进度', 'warn', 10000);
   R = createRenderer(root.querySelector('#scene'));
   /** Below 900 px wide the footer spans the full width, under the read-out, and its height depends on
    *  how the time row, the buttons and the two-line hint wrap at that size. So it is measured, and the
    *  read-out is lifted above it (a fixed offset used to cover its 「出发」 row on tablets). */
+  let lastSafeSig = '';
   function fitFooter() {
     const c = ui.el.controls, r = ui.el.readout, body = document.body;
+    const coarse = typeof matchMedia !== 'undefined' && matchMedia('(pointer:coarse)').matches;
+    const tm = inTabletMode(R.width, R.height);
+    const m = inMobileMode(R.width, R.height);
+    const modeChanged = S.mMode !== m || S.tMode !== tm;
+    S.mMode = m; S.tMode = tm;
+    body.classList.toggle('m-mode', m);
+    body.classList.toggle('t-mode', tm);
+    body.classList.toggle('touch-ui', m || tm || coarse);
+    ui.touchLabels(m || tm || coarse);
+    if (m || tm) {
+      const td = root.querySelector('#topDock'), bd = root.querySelector('#bottomDock');
+      const topH = td ? Math.round(td.getBoundingClientRect().height) : 0, botH = bd ? Math.round(bd.getBoundingClientRect().height) : 0;
+      body.style.setProperty('--safeTop', topH + 'px');
+      body.style.setProperty('--safeBot', botH + 'px');
+      body.classList.remove('stacked');
+      const sig = `${topH}:${botH}:${R.width}x${R.height}`;
+      if (modeChanged || sig !== lastSafeSig) { S.camSnap = true; lastSafeSig = sig; }
+      return;
+    }
     const stacked = !!S.level && R.width <= 900 && c.style.display !== 'none' && r.style.display !== 'none';
     body.classList.toggle('stacked', stacked);
+    if (modeChanged) S.camSnap = true;
     if (r.style.display === 'none') return;
     const foot = stacked ? c.offsetHeight + 10 : 0;
     body.style.setProperty('--foot', foot + 'px');
-    body.style.setProperty('--stack', foot + r.offsetHeight + 12 + 'px');     // the portrait hint sits above the read-out
+    body.style.setProperty('--stack', foot + r.offsetHeight + 12 + 'px');
   }
   const resize = () => {
-    const w = window.innerWidth, h = window.innerHeight;
+    const vv = window.visualViewport;
+    const w = Math.max(200, Math.round(vv ? vv.width : window.innerWidth)), h = Math.max(200, Math.round(vv ? vv.height : window.innerHeight));
     const coarse = typeof matchMedia !== 'undefined' && matchMedia('(pointer:coarse)').matches;
-    R.resize(w, h, Math.min(window.devicePixelRatio || 1, coarse ? 1.5 : 2));
+    R.resize(w, h, Math.min(window.devicePixelRatio || 1, 2));
     fitFooter();
   };
   window.addEventListener('resize', resize);
+  if (window.visualViewport) window.visualViewport.addEventListener('resize', resize);
+  if (typeof ResizeObserver !== 'undefined') {
+    const ro = new ResizeObserver(() => fitFooter());
+    ro.observe(root.querySelector('#topDock')); ro.observe(root.querySelector('#bottomDock'));
+  }
   resize();
   const cv = root.querySelector('#scene');
   cv.addEventListener('pointerdown', onDown);

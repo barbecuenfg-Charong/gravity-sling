@@ -104,3 +104,22 @@
 1. 没有真人试玩——本体与第一章（「未试玩」）的「首次成功 ≤ 5 分钟」「失败后想再来一次」「会迁移」都只有度量与自动化测试逼近。
 2. 只在无头 Chrome 实测；Safari / Firefox、真机触屏未测。
 3. 声音（含背景低音）没有经过听觉验证。
+
+## 2026-12-31 移动端与 iPad 适配补充验收
+
+> 项目方最新优先级为移动端（重点 iPad）适配。本节为 12-27/29 之后的新增验收，不覆盖历史版本记录。当前构建：`index.html` **451,197 字节**，SHA-256 `35F357388C6B11DFE9A9B216021AB689C53A6B02F285D14C699D649363E2594A`。
+
+| 项 | 结果 | 证据 |
+|---|---|---|
+| 单元测试 | ✅ 98/98 | `evidence/mobile-touch-unit.txt` |
+| PC 说明弹窗与指南填入 | ✅ 13/13 | `tools/verify-guides.mjs`（console: 13/13, errors=0） |
+| iPad 真触控与布局专项 | ✅ 18/18（9 档视口 + 6 类页面 + 真触控/多指/点火/旋转/内嵌预览/明信片 + PC 守卫） | `evidence/verify-ipad-report.json`（failures=0, errors=0） |
+| 手机真触控与旋转专项 | ✅ 12/12（含 CDP `touchStart/touchMove/touchEnd` 画布瞄准、滑块、横竖旋转） | `evidence/verify-mobile-report.json`（failures=0, errors=0） |
+| 同一构建全量 E2E | ✅ 40/40，失败 0，页面异常 0，控制台错误 0（633.2s） | `evidence/mobile-full-e2e.txt` |
+| 触控端快捷键徽标隔离 | ✅ 触控模式 `<kbd>` 与结算 R/N 后缀均隐藏；PC 保持「说明 H」及快捷键 | `verify:ipad`、`verify:mobile` 断言 + `evidence/ipad-review/06-ipad-1-1-result.png` |
+| iPad 触控目标与日期标签 | ✅ iPad 游戏内按钮实测均 ≥43px（CSS ≥44px，容差 1px），日期标签单行可见 | `verify:ipad` 九档视口断言 |
+| 出区决策卡内嵌土星预览 | ✅ 卡片内可见非空轨迹图；切档图像哈希与说明更新；撞点显示「撞点」而非 `— AU` | `evidence/ipad-review/07-ipad-G05-decision.png` |
+| 实体 iPad / iPhone Safari 真机 | ❌ 未验证 | 目前为无头 Chrome 移动仿真 + CDP touch 事件；真机 Safari 手势/安全区/系统中断/流畅度待测 |
+| 真人试玩 | ❌ 未验证 | 仍无真人试玩数据 |
+
+详细变更见 `CHANGELOG-2026-12-31-mobile-ipad.md`、`design.md` 第 15 节与交接卡 `交接/2026-12-31__逃逸太阳系移动端与iPad适配__交接卡.md`。本轮未做 git push。

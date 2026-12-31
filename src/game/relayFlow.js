@@ -182,7 +182,8 @@ function createRelay(g) {
       kind = p.entered ? '' : 'warn';
     } else if (pv && pv.outcome && /^impact/.test(pv.outcome.type)) { status = `路线一头扎进${rl.L.byId[pv.outcome.body] ? rl.L.byId[pv.outcome.body].name : '行星'} · 画到撞点`; kind = 'warn'; }
     u.status(status, kind, pulse);
-    u.hint(`${locked ? '<b>方向已定</b>（任务团队给的）' : '<b>拖底部滑块或方向柄</b>调方向'} · <kbd>←</kbd><kbd>→</kbd> 一档一档${Rl.days.length > 1 ? ' · <kbd>[</kbd><kbd>]</kbd> 换出发日' : ''} · <kbd>回车</kbd> 发射<br>${rl.level.hint || ''}`);
+    if (S().mMode || S().tMode) u.hint(`${locked ? '<b>方向已定</b>' : '<b>拖下方滑块</b>或点 −＋ 调方向'}${Rl.days.length > 1 ? ' · 点下方出发日按钮' : ''} · 点<b>发射</b>出发<br>${rl.level.hint || ''}`);
+    else u.hint(`${locked ? '<b>方向已定</b>（任务团队给的）' : '<b>拖底部滑块或方向柄</b>调方向'} · <kbd>←</kbd><kbd>→</kbd> 一档一档${Rl.days.length > 1 ? ' · <kbd>[</kbd><kbd>]</kbd> 换出发日' : ''} · <kbd>回车</kbd> 发射<br>${rl.level.hint || ''}`);
   }
   function showHint(text) {
     ui().el.relayHintText.textContent = '提示：' + text;
@@ -215,6 +216,18 @@ function createRelay(g) {
   function planCamera(out) {
     const r = R(), L = rl.L, lp = L.launch.pos0, W = r.width, H = r.height, small = H < 560;
     const jb = L.byId[rl.R.assist], J = at(jb, rl.day * DAY);
+    if ((S().mMode || S().tMode) && g.safeFrame) {   // tablet / portrait phone: place probe + handle + Jupiter between measured docks
+      const sf = g.safeFrame();
+      const probeY = sf.y + Math.min(64, Math.max(44, sf.h * 0.13));
+      const jupBotY = sf.y + sf.h - 6;
+      const span = Math.max(0.35, lp[1] - (J[1] - jb.soi));
+      const maxZByW = (sf.w * 0.9) / (2 * jb.soi * 1.1);
+      const zoom = clamp(Math.min((jupBotY - probeY) / span, maxZByW), 25, 900);
+      out.x = lp[0] - (sf.cx - W / 2) / zoom;
+      out.y = lp[1] + (probeY - H / 2) / zoom;
+      out.zoom = zoom; out.tilt = 1; out.rot = 0;
+      return;
+    }
     const topPad = (small ? 54 : 60) + handleLen() + (small ? 18 : 26), botPad = small ? 40 : 150;
     const dy = Math.max(0.3, lp[1] - J[1]);
     let x0 = Math.min(J[0] - jb.soi, lp[0]), x1 = Math.max(J[0] + jb.soi, lp[0]);
@@ -458,6 +471,76 @@ function createRelay(g) {
     const info = choiceInfo();
     el.textContent = info.text;
     el.className = 'rp-prev ' + info.kind;
+    drawDecisionPreview();
+  }
+  /** Touch modes put the Saturn-relative corridor preview inside the card itself: the decision
+   *  card is too tall on portrait iPad / phone for a background-only preview to stay visible. */
+  function drawDecisionPreview() {
+    if (!rl || !rl.satPrev || !ui()) return;
+    const cv = ui().el.relayPanel.querySelector('#rpPreviewCanvas'), cap = ui().el.relayPanel.querySelector('#rpVisCap');
+    if (!cv || !cv.getContext) return;
+    const r = cv.getBoundingClientRect(), W = Math.max(280, Math.round((r.width || 600) * 1.5)), H = Math.max(100, Math.round((r.height || 170) * 1.5));
+    if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+    const c = cv.getContext('2d'), L = rl.L, Rl = rl.R, sb = L.byId[Rl.target], pv = rl.satPrev, zi = L.bodies.indexOf(sb) + 1;
+    const cx = W / 2, cy = H / 2, zoom = Math.min(W * 0.42, H * 0.88) / Math.max(0.05, sb.soi);
+    c.clearRect(0, 0, W, H); c.fillStyle = '#040d1e'; c.fillRect(0, 0, W, H);
+    // orbit band and encounter boundary (drawn to scale in this local frame)
+    c.save(); c.strokeStyle = 'rgba(150,180,220,.26)'; c.lineWidth = 1; c.setLineDash([5, 6]);
+    c.beginPath(); c.arc(cx, cy, sb.soi * zoom, 0, Math.PI * 2); c.stroke(); c.restore();
+    if (Rl.photo) {
+      c.beginPath(); c.arc(cx, cy, Rl.photo[1] * zoom, 0, Math.PI * 2); c.arc(cx, cy, Rl.photo[0] * zoom, 0, Math.PI * 2, true);
+      c.fillStyle = 'rgba(232,207,150,.22)'; c.fill('evenodd');
+    }
+    let start = 0, entered = false;
+    for (let i = 0; i < pv.n; i++) if (pv.Z[i] === zi) { start = Math.max(0, i - 6); entered = true; break; }
+    if (!entered) start = Math.max(0, pv.n - 260);
+    const pts = [];
+    for (let i = start; i < pv.n; i++) {
+      const t = pv.launchDay * DAY + i * pv.dt, ang = sb.phase0 + sb.omega * t;
+      const s = Math.sin(ang), co = Math.cos(ang);
+      pts.push([cx + (pv.X[i] - sb.a * co) * zoom, cy - (pv.Y[i] - sb.a * s) * zoom, i]);
+    }
+    if (pts.length > 1) {
+      c.beginPath(); c.moveTo(pts[0][0], pts[0][1]);
+      for (const q of pts) c.lineTo(q[0], q[1]);
+      c.lineWidth = 6; c.strokeStyle = 'rgba(255,214,130,.18)'; c.stroke();
+      c.lineWidth = 2.6; c.strokeStyle = '#ffd682'; c.stroke();
+      const p0 = pts[0];
+      c.fillStyle = '#74ebff'; c.beginPath(); c.arc(p0[0], p0[1], 4.5, 0, Math.PI * 2); c.fill();
+      c.font = '500 12px "PingFang SC","Microsoft YaHei",system-ui,sans-serif'; c.fillStyle = '#a8e8f6'; c.textAlign = 'center';
+      c.fillText('起点', clamp(p0[0], 24, W - 24), clamp(p0[1] - 10, 14, H - 8));
+    }
+    // Saturn body + ring + prograde arrow
+    const R0 = Math.max(12, Math.min(28, sb.r * zoom * 1.4));
+    c.save(); c.translate(cx, cy); c.rotate(-0.32); c.scale(1, 0.32);
+    c.strokeStyle = 'rgba(230,207,154,.72)'; c.lineWidth = 5; c.beginPath(); c.arc(0, 0, R0 * 1.75, 0, Math.PI * 2); c.stroke();
+    c.restore();
+    c.fillStyle = '#e8d5a5'; c.beginPath(); c.arc(cx, cy, R0, 0, Math.PI * 2); c.fill();
+    const angle = sb.phase0 + sb.omega * (pv.launchDay * DAY + (pv.preview ? pv.preview.t : 0));
+    const ax = -Math.sin(angle), ay = -Math.cos(angle), bx = cx + ax * (R0 + 46), by = cy + ay * (R0 + 46);
+    c.strokeStyle = '#f5c86e'; c.fillStyle = '#f5c86e'; c.lineWidth = 2.4;
+    c.beginPath(); c.moveTo(cx + ax * (R0 + 8), cy + ay * (R0 + 8)); c.lineTo(bx, by); c.stroke();
+    c.beginPath(); c.moveTo(bx, by); c.lineTo(bx - ax * 10 - ay * 6, by - ay * 10 + ax * 6); c.lineTo(bx - ax * 10 + ay * 6, by - ay * 10 - ax * 6); c.closePath(); c.fill();
+    c.font = '600 12px "PingFang SC","Microsoft YaHei",system-ui,sans-serif'; c.textAlign = 'center';
+    c.fillText('公转', clamp(bx + ax * 12, 24, W - 24), clamp(by + ay * 12, 14, H - 8));
+    const crash = pv.outcome && /^impact/.test(pv.outcome.type);
+    if (pv.preview || crash) {
+      const last = pts[pts.length - 1], lx = last ? last[0] : cx, ly = last ? last[1] : cy, sideLeft = lx >= cx;
+      c.strokeStyle = c.fillStyle = crash ? '#fb7185' : '#fff0be'; c.lineWidth = 3;
+      if (crash) {
+        c.beginPath(); c.moveTo(lx - 6, ly - 6); c.lineTo(lx + 6, ly + 6); c.moveTo(lx + 6, ly - 6); c.lineTo(lx - 6, ly + 6); c.stroke();
+      } else { c.beginPath(); c.arc(lx, ly, 5, 0, Math.PI * 2); c.fill(); }
+      c.font = '600 14px "PingFang SC","Microsoft YaHei",system-ui,sans-serif'; c.fillStyle = crash ? '#ffb4c0' : '#ffe8a8';
+      c.textAlign = sideLeft ? 'right' : 'left';
+      const text = crash ? '撞点' : `近点 ${pv.preview.d.toFixed(3)} AU`;
+      c.fillText(text, sideLeft ? Math.max(58, lx - 10) : Math.min(W - 58, lx + 10), clamp(ly + 24, 20, H - 10));
+    }
+    c.textAlign = 'left'; c.font = '500 12px "PingFang SC","Microsoft YaHei",system-ui,sans-serif'; c.fillStyle = 'rgba(175,200,230,.85)';
+    c.fillText(sb.name + '随动预览', 10, 18);
+    if (cap) {
+      const side = previewSide(pv, sb) > 0 ? '前' : '后', dist = pv.preview ? `近点 ${pv.preview.d.toFixed(3)} AU` : '会直接撞上';
+      cap.textContent = `${sb.name}随动预览 · 从${sb.name}${side}方经过 · ${dist}（当前：${rl.choice === 0 ? '不点火' : (rl.choice < 0 ? '减速 ' : '加速 ') + Math.abs(rl.choice) + ' 格'}）`;
+    }
   }
   function styleChoiceButtons() {
     const box = ui() && ui().el.relayPanel.querySelector('.rp-choice');
@@ -489,6 +572,7 @@ function createRelay(g) {
   }
   function openDecision() {
     if (ui().el.relayPanel.style.display !== 'none') return;
+    if (ui().hideToast) ui().hideToast();            // never let a previous guide/refill toast cover the decision card
     clearTimeout(rl._pvTimer);
     rl._choiceFull = Object.create(null);
     rl.choice = 0; satPreview(0); fullFor(0);
@@ -500,11 +584,13 @@ function createRelay(g) {
       <div class="rp-row"><span>本段中途修正</span><b>未点火（纯引力）</b></div>
       <p class="rp-text">它决定你从${rl.L.byId[rl.R.target].name}的哪一侧经过。每档已按完整轨迹预演，看下方文字与按钮边框；点「继续」才点火扣燃料。</p>
       <div class="rp-choice">${names.map((nm, i) => `<button class="small${i === n ? ' on' : ''}" data-n="${i - n}">${nm}</button>`).join('')}</div>
+      <div class="rp-visual"><canvas id="rpPreviewCanvas" width="640" height="300"></canvas><div class="rp-vis-cap" id="rpVisCap"></div></div>
       <div class="rp-legend">边框颜色（后台逐格预演约 1 秒）：<b class="lg-ok">绿 = 达成目标</b> · <b class="lg-warn">黄 = 部分达成/差口气</b> · <b class="lg-bad">红 = 失败</b></div>
       <div class="rp-prev" id="rpPrev"></div>
       <div class="btns" style="margin-top:10px"><button class="small" id="rpBack" title="放弃这次飞行，回到方向柄">回到发射前</button><button class="primary" id="rpGo">继续</button></div>`;
     renderChoiceText(); styleChoiceButtons();
     ui().el.relayPanel.style.display = 'block';
+    drawDecisionPreview();
     ui().el.relayPanel.querySelectorAll('[data-n]').forEach(b => b.addEventListener('click', () => choose(parseInt(b.dataset.n, 10))));
     ui().el.relayPanel.querySelector('#rpGo').addEventListener('click', () => goOn());
     ui().el.relayPanel.querySelector('#rpBack').addEventListener('click', () => toPlan(true));
@@ -514,10 +600,13 @@ function createRelay(g) {
     document.body.classList.add('deciding');                           // the read-out steps back: the panel has the numbers that matter
     // Cut straight to Saturn's close-up when the decision opens: gliding several AU and changing zoom
     // exponentially used to take ~5 seconds, leaving the panel sitting over empty space while reading it.
-    const s0 = S(), tcam = {};
-    flightCamera(tcam);
-    s0.cam.x = tcam.x; s0.cam.y = tcam.y; s0.cam.zoom = tcam.zoom; s0.cam.tilt = tcam.tilt; s0.cam.rot = tcam.rot;
-    s0.camT.x = tcam.x; s0.camT.y = tcam.y; s0.camT.zoom = tcam.zoom; s0.camT.tilt = tcam.tilt; s0.camT.rot = tcam.rot;
+    const s0 = S();
+    if (!s0.mMode && !s0.tMode) {
+      const tcam = {};
+      flightCamera(tcam);
+      s0.cam.x = tcam.x; s0.cam.y = tcam.y; s0.cam.zoom = tcam.zoom; s0.cam.tilt = tcam.tilt; s0.cam.rot = tcam.rot;
+      s0.camT.x = tcam.x; s0.camT.y = tcam.y; s0.camT.zoom = tcam.zoom; s0.camT.tilt = tcam.tilt; s0.camT.rot = tcam.rot;
+    }
     if (R().clearEffects) R().clearEffects();        // stale Jupiter flyby popups would project into random screen corners here
     precomputeChoices();
     sfx().play('slowmo'); R().flash([140, 200, 255], 0.1);
@@ -587,8 +676,8 @@ function createRelay(g) {
   }
   /** The postcard: the probe's path past Saturn, in Saturn's own company, with the photo band. */
   function drawPostcard(cv, tr) {
-    const c = cv.getContext('2d'), W = cv.width, H = cv.height, L = rl.L, sb = L.byId[rl.R.target], Rl = rl.R;
-    const zi = L.bodies.indexOf(sb) + 1, cx = W / 2, cy = H / 2, zoom = Math.min(W, H) * 0.46 / sb.soi;
+    const c = cv.getContext('2d'), W = cv.width, H = cv.height, L = rl.L, sb = L.byId[rl.R.target], Rl = rl.R, s = W / 440;
+    const zi = L.bodies.indexOf(sb) + 1, cx = W / 2, cy = (H - 24 * s) / 2, zoom = Math.min(W, H - 26 * s) * 0.46 / sb.soi;
     c.fillStyle = '#060b1a'; c.fillRect(0, 0, W, H);
     const band = (r, col) => { c.beginPath(); c.arc(cx, cy, r * zoom, 0, Math.PI * 2); c.strokeStyle = col; c.lineWidth = 1; c.stroke(); };
     c.beginPath(); c.arc(cx, cy, Rl.photo[1] * zoom, 0, Math.PI * 2); c.arc(cx, cy, Rl.photo[0] * zoom, 0, Math.PI * 2, true);
@@ -611,9 +700,9 @@ function createRelay(g) {
         const k = idxOf(tr, f.minT);
         GS.dmath.sincos(sb.phase0 + sb.omega * (tr.launchDay * DAY + f.minT), SC);
         const px = cx + (tr.X[k] - sb.a * SC.c) * zoom, py = cy - (tr.Y[k] - sb.a * SC.s) * zoom;
-        c.fillStyle = 'rgba(255,240,190,.95)'; c.beginPath(); c.arc(px, py, 3.4, 0, Math.PI * 2); c.fill();
-        c.font = '600 12px "PingFang SC","Microsoft YaHei",system-ui,sans-serif'; c.fillStyle = 'rgba(255,236,190,.95)'; c.textAlign = 'left';
-        c.fillText(`拍摄点 · ${f.minDist.toFixed(3)} AU`, px + 10, py + 16);
+        c.fillStyle = 'rgba(255,240,190,.95)'; c.beginPath(); c.arc(px, py, 3.4 * Math.sqrt(s), 0, Math.PI * 2); c.fill();
+        c.font = `600 ${Math.round(12 * s)}px "PingFang SC","Microsoft YaHei",system-ui,sans-serif`; c.fillStyle = 'rgba(255,236,190,.95)'; c.textAlign = 'left';
+        c.fillText(`拍摄点 · ${f.minDist.toFixed(3)} AU`, clamp(px + 10 * s, 8, W - 170 * s), clamp(py - 10 * s, 18 * s, H - 34 * s));
       }
     }
     // Saturn at its true scale on this picture is ~3 px: drawn 1.8x, the rings just inside the photo band
@@ -624,8 +713,8 @@ function createRelay(g) {
     const g2 = c.createRadialGradient(cx - R0 * 0.3, cy - R0 * 0.3, R0 * 0.1, cx, cy, R0);
     g2.addColorStop(0, '#f6e6bc'); g2.addColorStop(0.6, '#e6cf9a'); g2.addColorStop(1, '#5a4a2c');
     c.fillStyle = g2; c.beginPath(); c.arc(cx, cy, R0, 0, Math.PI * 2); c.fill();
-    c.font = '400 11px "PingFang SC","Microsoft YaHei",system-ui,sans-serif'; c.fillStyle = 'rgba(200,220,245,.9)'; c.textAlign = 'left';
-    c.fillText('取景区 0.035–0.060 AU（虚线）· 相遇区 0.364 AU · 土星放大 1.8 倍', 10, H - 10);
+    c.font = `400 ${Math.round(11 * s)}px "PingFang SC","Microsoft YaHei",system-ui,sans-serif`; c.fillStyle = 'rgba(200,220,245,.9)'; c.textAlign = 'left';
+    c.fillText('金色环 = 取景区 0.035–0.060 AU · 虚线圆 = 相遇区', 10, H - 10);
     void L;
   }
   function retry() {
@@ -671,7 +760,7 @@ function createRelay(g) {
     setTheta(clamp(Math.atan2(dx, dy) / DEG, th.min, th.max));      // 0 = away from the Sun, positive = to the right
   }
   function down(e) {
-    if (!active() || rl.phase !== 'plan') return false;
+    if (!active() || rl.phase !== 'plan' || rl.drag) return false; // one active touch owns the handle
     if (e.button != null && e.button > 0) return false;
     const k = knobScreen(), lp = rl.L.launch.pos0, p = R().proj(lp[0], lp[1]);
     if (Math.min(Math.hypot(e.clientX - k[0], e.clientY - k[1]), Math.hypot(e.clientX - p[0], e.clientY - p[1])) > 44) return false;   // the empty map does nothing
@@ -681,7 +770,7 @@ function createRelay(g) {
   function move(e) {
     if (!rl || !rl.drag || rl.drag.id !== e.pointerId) return false;
     if (rl.phase !== 'plan') { rl.drag = null; return true; }
-    if (e.buttons === 0) { rl.drag = null; setTheta(T.snapTheta(rl.theta, rl.R)); return true; }
+    if (e.buttons === 0 && e.pointerType !== 'touch') { rl.drag = null; setTheta(T.snapTheta(rl.theta, rl.R)); return true; }
     dragTo(e.clientX, e.clientY);
     return true;
   }
@@ -786,7 +875,8 @@ function createRelay(g) {
         { sx: 16, sy: small ? 112 : 78, align: 'left', text: '相对木星 · 箭头指向公转前方', color: 'rgba(170,196,230,.85)', font: '600 12px "PingFang SC","Microsoft YaHei",system-ui,sans-serif' },
       ];
       // the photo band is in view from the start: a small picture of what waits ahead
-      if (Rl.target) view.inset = { sx: r.width - 118, sy: r.height - 178, R: 48, band: [Rl.photo[0] / L.byId[Rl.target].soi, Rl.photo[1] / L.byId[Rl.target].soi], label: `${L.byId[Rl.target].name} · 取景区`, cap: `${Rl.photo[0].toFixed(3)}–${Rl.photo[1].toFixed(3)} AU` };
+      if (Rl.target && !S().mMode && !S().tMode) view.inset = { sx: r.width - 118, sy: r.height - 178, R: 48, band: [Rl.photo[0] / L.byId[Rl.target].soi, Rl.photo[1] / L.byId[Rl.target].soi], label: `${L.byId[Rl.target].name} · 取景区`, cap: `${Rl.photo[0].toFixed(3)}–${Rl.photo[1].toFixed(3)} AU` };
+      if (S().mMode || S().tMode) view.notes = [];   // touch dock modes: keep the canvas strip free of extra floating labels
       // while the opening wide view is held (the goal in sight, named on the ring itself) the labels of
       // the close-up would only crowd round the probe: they come with the glide in
       if (rl.establishAt > 0) {
@@ -801,7 +891,8 @@ function createRelay(g) {
       if (sp.zone) view.zoneBody = L.bodies[sp.zone - 1].id;
       if (Rl.goal !== 'line') view.goalRings.push({ r: Rl.escapeR, color: 'rgba(150,200,255,.35)', dash: [3, 9], width: 1, label: `验证距离 · ${Rl.escapeR} AU` });
       view.slowmo = sp.zone ? 0.5 + 0.5 * Math.sin(Math.min(1, (performance.now() % 900) / 900) * Math.PI) : 0;
-      if (inPause && rl.satPrev && rl.satPrev.ok) {
+      if (inPause && (S().mMode || S().tMode)) { view.bands = []; view.goalRings = []; view.dim = 0.35; }
+      if (inPause && rl.satPrev && rl.satPrev.ok && !S().mMode && !S().tMode) {
         // Saturn's own view, the near stretch of the route only: it comes in from one side and ends at
         // the closest point (or the crash), so the side it passes on is seen before it is flown
         const sb = L.byId[Rl.target], pv = rl.satPrev, zi = L.bodies.indexOf(sb) + 1, recS = bodies.find(q => q.b.id === Rl.target && !q.mark);
@@ -829,7 +920,10 @@ function createRelay(g) {
     else if (rl.phase === 'result') wideCamera(t);
     else if (rl.phase === 'flight') flightCamera(t);
     else return;
-    const kp = 1 - Math.exp(-dt * 2.6), kz = 1 - Math.exp(-dt * (rl.phase === 'plan' ? 2.8 : 1.9)), kt = 1 - Math.exp(-dt * 1.6);
+    const edt = (s.camSnap && !rl.drag) ? 10 : dt;
+    if (s.camSnap && !rl.drag) s.camSnap = false;
+    if ((s.mMode || s.tMode) && rl.establishAt > 0) rl.establishAt = 0;
+    const kp = 1 - Math.exp(-edt * 2.6), kz = 1 - Math.exp(-edt * (rl.phase === 'plan' ? 2.8 : 1.9)), kt = 1 - Math.exp(-edt * 1.6);
     if (rl.establishAt > 0) {                                 // the opening view is held a moment, then glides in slowly
       if (performance.now() < rl.establishAt) return;
       c.x += (t.x - c.x) * (1 - Math.exp(-dt * 1.4)); c.y += (t.y - c.y) * (1 - Math.exp(-dt * 1.4));
@@ -851,6 +945,7 @@ function createRelay(g) {
     else if (rl.phase === 'plan' && (s.screen === 'aim' || s.screen === 'brief') && rl.pvDirty) refreshPreview();
     updateCamera(dt);
     render(dt);
+    if (pending() && (s.mMode || s.tMode) && performance.now() - (rl._visAt || 0) > 250) { rl._visAt = performance.now(); drawDecisionPreview(); }
     return true;
   }
 

@@ -21,6 +21,7 @@ function createUI(root, h) {
   root.innerHTML = `
 <canvas id="scene" aria-label="太空视图"></canvas>
 <div class="space-hud" aria-hidden="true"><i class="corner tl"></i><i class="corner tr"></i><i class="corner bl"></i><i class="corner br"></i><div class="orbit-reticle"></div></div>
+<div id="topDock">
 <header id="topbar" class="hud" style="display:none">
   <button class="icon" id="btnMenu" aria-label="返回星图" title="返回星图">☰</button>
   <button class="small" id="btnGuide" aria-label="查看本关玩法说明（H）" title="本关玩法说明（快捷键 H）">说明 H</button>
@@ -30,6 +31,9 @@ function createUI(root, h) {
   <div class="chip" id="statusChip" aria-live="polite"></div>
   <button class="icon" id="btnSound" aria-label="声音开关" title="声音开关">♪</button>
 </header>
+<div class="rotate">横屏体验更佳 ↻</div>
+</div>
+<div id="bottomDock">
 <aside id="readout" class="panel" style="display:none" aria-live="off"></aside>
 <footer id="controls" class="hud" style="display:none">
   <div id="timeRow" style="display:none">
@@ -50,8 +54,8 @@ function createUI(root, h) {
     <input type="range" id="relayThetaRange" min="-60" max="60" step="1" value="0" aria-label="方向档位滑块">
     <span id="rcDays"></span>
   </div>
-  <button class="small" id="btnAimReset" title="重置瞄准">↺ 重置瞄准</button>
-  <button class="primary" id="btnLaunch">发射 ▶</button>
+  <div class="aim-actions"><button class="small" id="btnAimReset" title="重置瞄准">↺ 重置瞄准</button>
+  <button class="primary" id="btnLaunch">发射 ▶</button></div>
   <div id="hint" aria-live="polite"></div>
 </footer>
 <div id="flightCtl" style="display:none">
@@ -59,9 +63,9 @@ function createUI(root, h) {
   <button id="btnSkip" title="快进到下一个事件">⏩ 快进</button>
   <button id="btnAbort" title="放弃并重试（R）">✕ 重试</button>
 </div>
+</div>
 <div id="relayPanel" class="panel" style="display:none" role="dialog" aria-labelledby="rpTitle"></div>
 <div id="relayHintBox" class="panel" style="display:none" role="status"><span id="relayHintText"></span><button class="icon small" id="btnRelayHintX" aria-label="关闭提示">✕</button></div>
-<div class="rotate">横屏体验更佳 ↻</div>
 <div id="toast" role="status"></div>
 <section class="screen" id="scrTitle"><div class="card" id="titleCard">
   <div class="hero-rail">DEEP SPACE TELEMETRY <span>·</span> SOL / MISSION CONSOLE</div>
@@ -172,6 +176,18 @@ function createUI(root, h) {
       if (el.statusChip.className !== cls) el.statusChip.className = cls;
     },
     sound(on) { el.btnSound.textContent = on ? '♪' : '♪̸'; el.btnSound.setAttribute('aria-pressed', String(on)); el.btnSound.style.opacity = on ? 1 : 0.5; },
+    touchLabels(on) {
+      const doc = root.ownerDocument || document, body = doc.body;
+      if (body) body.classList.toggle('touch-ui', !!on);
+      el.btnGuide.textContent = on ? '说明' : '说明 H';
+      el.btnGuide.title = on ? '本关玩法说明' : '本关玩法说明（快捷键 H）';
+      el.btnGuide.setAttribute('aria-label', on ? '查看本关玩法说明' : '查看本关玩法说明（H）');
+      const tip = root.querySelector('.guide-tip-line');
+      if (tip) {
+        const text = on ? '提示：点左上角「说明」可随时重看，看完后不会重置瞄准。' : '看说明随时重来：按 H 或点左上角「说明 H」，看完不会重置瞄准。';
+        if (tip.textContent !== text) tip.textContent = text;
+      }
+    },
     timeRange(min, max) {
       el.timeRow.style.display = max > min ? 'flex' : 'none';
       document.body.classList.toggle('has-time', max > min);     // narrow screens lift the read-out above the slider
@@ -255,7 +271,9 @@ function createUI(root, h) {
       scifact.innerHTML = short ? factHtml : '';
       el.btnNext.style.display = o.hasNext ? 'inline-block' : 'none';
       el.btnRetry.style.display = o.sandbox && o.success ? 'none' : 'inline-block';
-      el.btnRetry.innerHTML = o.retryLabel || '再试一次 <kbd>R</kbd>';
+      const touch = (root.ownerDocument || document).body.classList.contains('touch-ui');
+      const retryHtml = o.retryLabel || '再试一次 <kbd>R</kbd>';
+      el.btnRetry.innerHTML = touch ? retryHtml.replace(/<kbd>.*?<\/kbd>/g, '').replace(/\s+/g, ' ').trim() : retryHtml;
       // the relay chapter: a second way forward of equal weight ("回去拍一张"), achievements earned,
       // the postcard, and the science note
       el.btnResAlt.style.display = o.alt ? 'inline-block' : 'none';
@@ -265,7 +283,12 @@ function createUI(root, h) {
       el.resSci.style.display = o.science ? 'block' : 'none';
       if (o.science) el.resSci.open = false;
       el.resPostcard.style.display = o.postcard ? '' : 'none';      // '' so the style sheet may lay it out as a row on short windows
-      if (o.postcard) { el.postcardCap.textContent = o.postcard.caption; o.postcard.draw(el.postcardCv); }
+      if (o.postcard) {
+        el.postcardCap.textContent = o.postcard.caption;
+        const touchBig = document.body.classList.contains('touch-ui') && window.innerHeight > 560;
+        el.postcardCv.width = touchBig ? 720 : 440; el.postcardCv.height = touchBig ? 360 : 220;
+        o.postcard.draw(el.postcardCv);
+      }
     },
     cards(levels, save) {
       el.cardList.innerHTML = levels.filter(l => l.fact).map(l => {
