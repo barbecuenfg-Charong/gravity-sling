@@ -4,13 +4,15 @@
  * physics; a mid-flight burn simply recomputes the plan from launch (bit-identical prefix). */
 const GS = require('./core/index.js');
 const aimMod = require('./game/aim.js');
-const { LEVELS, byId, starsFor, starsForFuel, threeStarBar } = require('./game/levels.js');
+const { LEVELS, byId, starsFor, starsForFuel, threeStarBar, prevInTrack, nextInTrack, trackKey, levelUnlocked: levelUnlockedForSave } = require('./game/levels.js');
 const saveMod = require('./game/save.js');
 const { diagnose, targetOf } = require('./game/diagnose.js');
 const { createRenderer } = require('./render/draw.js');
 const { createUI } = require('./ui/hud.js');
 const { Sfx } = require('./audio/audio.js');
 const relayMod = require('./game/relayFlow.js');
+const chinaMod = require('./game/chinaFlow.js');
+const { drawChinaPoster } = require('./game/chinaPoster.js');
 const { guideFor } = require('./game/guides.js');
 
 const DAY = GS.DAYS, KMS = GS.KMS, TAU = GS.TAU;
@@ -35,7 +37,7 @@ function storage() { try { return typeof localStorage !== 'undefined' ? localSto
 
 const root = document.getElementById('app');
 let S;                       // game state (created in boot)
-let ui, R, sfx, relay;               // relay: the flow of the first chapter (G01-G05)
+let ui, R, sfx, relay, china, flow;   // relay: G01-G05; china: Z02/Z03 custom flows; flow: unified custom-flow facade
 
 // ---------------------------------------------------------------- state helpers
 function isIPadUA() {
@@ -209,12 +211,37 @@ function kbKey(e) {
 }
 
 // ---------------------------------------------------------------- level flow
+function activeCustom() { return relay.active() ? relay : (china && china.active() ? china : null); }
+function makeFlowFacade() {
+  const cur = () => activeCustom();
+  const call = (m, ...args) => { const c = cur(); return c && typeof c[m] === 'function' ? c[m](...args) : false; };
+  return {
+    active: () => !!activeCustom(), cur,
+    open(level) {
+      ui.chinaShow(false); ui.chinaPanelShow(false); ui.el.btnPoster.style.display = 'none';
+      ui.el.btnLaunch.textContent = '发射 ▶'; ui.el.btnAimReset.textContent = '↺ 重置瞄准';
+      if (level.model === 'relay') { china.leave(); relay.open(level); }
+      else { relay.leave(); china.open(level); }
+    },
+    leave() {
+      relay.leave(); if (china) china.leave();
+      if (ui) { ui.chinaShow(false); ui.chinaPanelShow(false); ui.el.btnLaunch.textContent = '发射 ▶'; ui.el.btnAimReset.textContent = '↺ 重置瞄准'; }
+    },
+    briefDone: () => call('briefDone'), retry: () => call('retry'), launch: () => call('launch'), skip: () => call('skip'), pause: () => call('pause'),
+    down: e => call('down', e), move: e => call('move', e), up: (e, d) => call('up', e, d), key: e => call('key', e),
+    state: () => (cur() ? cur().state() : null), applyExample: ex => call('applyExample', ex), alt: () => call('alt'),
+    hintClose: () => call('hintClose'), step: n => call('step', n), slide: v => call('slide', v),
+    cmd: (c, v, el) => (china.active() ? china.cmd(c, v, el) : false), input: (k, v) => (china.active() ? china.input(k, v) : false),
+    update(dt) { if (relay.active()) return relay.update(dt); if (china.active()) return china.update(dt); return false; },
+  };
+}
+
 function openLevel(id) {
   const level = byId(id);
   if (!level) return map();
   cancelDrag();
-  if (level.model === 'relay') { relay.open(level); if (S.screen === 'brief') updateBriefNav(); return; }   // the first chapter has a flow of its own
-  relay.leave();
+  if (level.model === 'relay' || level.chinaModel) { flow.open(level); if (S.screen === 'brief') updateBriefNav(); return; }
+  flow.leave();
   S.level = level;
   S.L = GS.compileLevel(level);
   S.decor = decorOf(level);
@@ -234,7 +261,7 @@ function openLevel(id) {
   sfx.play('click');
 }
 function briefDone() {
-  if (relay.active()) return relay.briefDone();
+  if (flow.active()) return flow.briefDone();
   if (!S.save.seenBrief.includes(S.level.id)) { S.save.seenBrief.push(S.level.id); persist(); }
   setScreen('aim');
 }
@@ -244,24 +271,24 @@ function toAim() {
   S.meets = {};
   setScreen('aim'); ui.mode('aim');
 }
-function retry() { if (S.level) { if (relay.active()) return relay.retry(); toAim(); } }
+function retry() { if (S.level) { if (flow.active()) return flow.retry(); toAim(); } }
 function next() {
-  const i = LEVELS.indexOf(S.level), nx = LEVELS[i + 1];
+  const nx = nextInTrack(S.level);
   if (nx && !nx.sandbox) openLevel(nx.id); else map();
 }
 /** The star map for the save as it is now (also re-drawn in place after a wipe or an import). */
 function renderMap() {
-  const nextId = (LEVELS.find(l => !l.sandbox && !((S.save.progress[l.id] || {}).stars > 0)) || {}).id;
+  const nextId = (LEVELS.find(l => !l.sandbox && !l.track && !((S.save.progress[l.id] || {}).stars > 0)) || {}).id;
   ui.map(LEVELS, S.save, nextId);
 }
 function map() {
   cancelDrag();
-  relay.leave();
+  flow.leave();
   if (S.level) ui.inLevel(false);
   S.modal = null;
   setScreen('map');
   renderMap();
-  try { const t = root.querySelector('#chapters .lvl.next') || root.querySelector('#chapters .lvl:not(.locked)'); if (t) t.focus({ preventScroll: true }); } catch (e) { /* courtesy only */ }
+  try { const t = root.querySelector('#chapters .lvl.next:not([style*="display: none"])') || [...root.querySelectorAll('#chapters .lvl:not(.locked)')].find(b => b.offsetParent) || root.querySelector('#chapters .lvl:not(.locked)'); if (t) t.focus({ preventScroll: true }); } catch (e) { /* courtesy only */ }
   sfx.play('click');
 }
 /** Leaving for the star map: free in the aim/planning screens, but a flight in progress is a
@@ -274,46 +301,32 @@ function requestExitToMap() {
   S.exitArm = now;
   ui.toast('再按一次退出：放弃本次飞行，返回星图', 'warn', 3000);
 }
-/** Mirrors the star map's unlock rule (hud.map): previous level done, sandbox on 1-2, and the
- *  pre-relay-chapter save that already carries classic progress into 1-1. */
-function levelUnlocked(l) {
-  const idx = LEVELS.indexOf(l);
-  if (idx < 0) return false;
-  if (l.sandbox) return !!(S.save.progress['1-2'] && S.save.progress['1-2'].stars);
-  if (idx === 0) return true;
-  const prev = LEVELS[idx - 1];
-  if (S.save.progress[prev.id] && S.save.progress[prev.id].stars > 0) return true;
-  return l.id === '1-1' && Object.keys(S.save.progress).some(id => /^[1-4]-\d/.test(id));
-}
-/** What the brief screen's jump buttons say: previous level always reachable, next one named
- *  (locked ones say so instead of hiding, so the route is visible). */
+function levelUnlocked(l) { return levelUnlockedForSave(l, S.save); }
 function updateBriefNav() {
-  const i = LEVELS.indexOf(S.level), prev = LEVELS[i - 1], nx = LEVELS[i + 1];
+  const prev = prevInTrack(S.level), nx = nextInTrack(S.level);
   ui.el.btnBriefPrev.style.display = prev ? 'inline-block' : 'none';
   if (prev) ui.el.btnBriefPrev.textContent = `← ${prev.id} ${prev.name}`;
   ui.el.btnBriefNext.style.display = nx ? 'inline-block' : 'none';
   if (nx) ui.el.btnBriefNext.textContent = levelUnlocked(nx) ? `${nx.id} ${nx.name} →` : `未解锁 · ${nx.id} ${nx.name}`;
 }
 function briefPrev() {
-  const prev = LEVELS[LEVELS.indexOf(S.level) - 1];
+  const prev = prevInTrack(S.level);
   if (prev) openLevel(prev.id);
 }
 function briefNext() {
-  const nx = LEVELS[LEVELS.indexOf(S.level) + 1];
+  const nx = nextInTrack(S.level);
   if (!nx) return;
   if (levelUnlocked(nx)) return openLevel(nx.id);
-  const gate = nx.sandbox ? LEVELS.find(l => l.id === '1-2') : S.level;
+  const gate = nx.sandbox ? LEVELS.find(l => l.id === '1-2') : (prevInTrack(nx) || S.level);
   ui.toast(gate ? `先完成「${gate.name}」即可解锁「${nx.name}」` : '完成前面的任务即可解锁', 'warn', 3200);
 }
-function title() { cancelDrag(); S.modal = null; setScreen('title'); sfx.play('click'); }
+function title() { cancelDrag(); flow.leave(); S.modal = null; setScreen('title'); sfx.play('click'); }
 function start() {
   sfx.play('click');
   const done = l => (S.save.progress[l.id] || {}).stars > 0;
-  // a player from before the first chapter existed carries on where they were; everyone else
-  // starts at the top of the list (G01)
-  const classic = LEVELS.filter(l => !l.sandbox && l.model !== 'relay'), chapter = LEVELS.filter(l => !l.sandbox && l.model === 'relay');
+  const mainList = LEVELS.filter(l => !l.sandbox && !l.track), classic = mainList.filter(l => l.model !== 'relay'), chapter = mainList.filter(l => l.model === 'relay');
   const returning = classic.some(done) && !chapter.some(done);
-  const nextId = ((returning ? classic : LEVELS).find(l => !l.sandbox && !done(l)) || {}).id || LEVELS[0].id;
+  const nextId = ((returning ? classic : mainList).find(l => !done(l)) || {}).id || mainList[0].id;
   openLevel(nextId);
 }
 
@@ -502,7 +515,7 @@ function idxAtReal(r) {
   return span > 0 ? lo + (r - a[lo]) / span : lo;
 }
 function launch() {
-  if (relay.active()) return relay.launch();
+  if (flow.active()) return flow.launch();
   if (S.screen !== 'aim') return;
   const tr = GS.simulate(S.level, plan());
   if (!tr.ok) { ui.toast('燃料不够：把箭头往回收一点', 'warn'); return; }
@@ -658,7 +671,13 @@ function finish() {
   if (!level.sandbox) { saveMod.record(S.save, level.id, { success, stars, fuelUsed: tr.fuelUsed }); persist(); }
   let fact = null;
   if (success && level.fact) { fact = level.fact; if (!S.save.cards.includes(level.id)) { S.save.cards.push(level.id); persist(); } }
-  const index = LEVELS.indexOf(level), nx = LEVELS[index + 1];
+  const nx = nextInTrack(level);
+  if (level.track === 'china' && success) {
+    const cv = S.save.china;
+    if (!cv.feats.includes('companion')) cv.feats.push('companion');
+    cv.records[level.id] = { badge: '低速伴飞', stars };
+    persist();
+  }
   const home = level.launch || 'earth';
   // every planet swung by that mattered: one that added speed, or one that only turned the probe
   // (2-1 is won by Jupiter bending the path, which used to be reported as "no assist")
@@ -676,7 +695,7 @@ function finish() {
     [hole ? '最高速度' : '最高日心速度', `${tr.maxSpeedKms.toFixed(1)} km/s`],
     ['修正次数', level.corrections < 90 ? `${tr.corrections.length} / ${level.corrections}` : `${tr.corrections.length}`], ['出发', `第 ${Math.round(S.t0Day)} 天`],
   ].filter(row => !(row[0] === '修正次数' && level.corrections === 0));   // "0 / 0" is not a stat
-  const title = success ? (level.sandbox ? '自由飞行结束' : '任务成功') : (diag ? diag.title : '任务失败');
+  const title = success ? (level.track === 'china' ? '羲和追星 · 与天同速' : level.sandbox ? '自由飞行结束' : '任务成功') : (diag ? diag.title : '任务失败');
   const lines = [];
   if (success) {
     if (level.winText) lines.push(level.winText.replace('{ship}', shipTxt).replace('{earth}', earthTxt));
@@ -687,7 +706,7 @@ function finish() {
     // the last level of the campaign: say so (every other level has a 下一关 button)
     if (!level.sandbox && (!nx || nx.sandbox)) {
       // the chapters of the campaign this level belongs to (the classic one has four; the first chapter never ends here)
-      const n = new Set(LEVELS.filter(l => !l.sandbox && (l.model === 'relay') === (level.model === 'relay')).map(l => l.chapter)).size;
+      const n = new Set(LEVELS.filter(l => !l.sandbox && l.track === level.track && (l.model === 'relay') === (level.model === 'relay')).map(l => l.chapter)).size;
       lines.push(`到这里，${['', '一', '两', '三', '四', '五', '六', '七', '八', '九'][n] || n}章就走完了。沙盒还在星图上，随时去飞。`);
     }
   } else if (diag) lines.push(diag.lines.join('\n'));
@@ -696,7 +715,27 @@ function finish() {
   }
   // (only where the mission runs on to its limit; a capture verdict is final when it is given)
   if (!success && !level.sandbox && level.objective.type === 'escape' && tr.corrections.length < level.corrections) lines.push(`（还有 ${level.corrections - tr.corrections.length} 次修正没用）`);
-  ui.result({ title, success, stars, sandbox: level.sandbox, text: lines.join('\n'), stats, fact, hasNext: success && !!nx && !nx.sandbox });
+  let zPoster = null;
+  if (level.track === 'china' && success) {
+    const Lc = S.L, hb = Lc.byId[level.objective.target];
+    const pts = []; for (let i = 0; i < tr.n; i += Math.max(1, Math.floor(tr.n / 140))) pts.push([tr.X[i], tr.Y[i]]);
+    zPoster = {
+      title: level.name, subtitle: `天问二号 · ${level.year} · 羲和追星`, seal: '追星',
+      lines: [`燃料消耗  Δv ${tr.fuelUsed.toFixed(2)} km/s`, `轨道时间  ${(tr.flightYears * 365.25).toFixed(0)} 天`, `相对速度窗口已满足`],
+      caption: '羲和驾车逐日 · 与天同速方能伴飞（轨道投影为游戏尺度）',
+      drawScene(c, x, y, w, h) {
+        let maxR = 1.6; for (const b of Lc.bodies) maxR = Math.max(maxR, b.a * 1.2); maxR = Math.min(maxR, 1.9);
+        const cx = x + w / 2, cy = y + h / 2, sc = Math.min(w, h) * 0.46 / maxR;
+        c.strokeStyle = 'rgba(140,180,230,.28)'; c.lineWidth = 1; if (hb) { c.beginPath(); c.arc(cx, cy, hb.a * sc, 0, Math.PI * 2); c.stroke(); }
+        c.fillStyle = '#ffd98a'; c.beginPath(); c.arc(cx, cy, 7, 0, Math.PI * 2); c.fill();
+        c.strokeStyle = '#8ff0d2'; c.lineWidth = 2.2; c.beginPath(); pts.forEach(([px, py], i) => { const X = cx + px * sc, Y = cy - py * sc; if (!i) c.moveTo(X, Y); else c.lineTo(X, Y); }); c.stroke();
+        const last = pts[pts.length - 1]; c.fillStyle = '#ffe39c'; c.beginPath(); c.arc(cx + last[0] * sc, cy - last[1] * sc, 5, 0, Math.PI * 2); c.fill();
+      },
+    };
+  }
+  ui.result({ title, success, stars, sandbox: level.sandbox, text: lines.join('\n'), stats, fact, hasNext: success && !!nx && !nx.sandbox,
+    chinaCard: level.track === 'china', chinaPoster: !!zPoster, posterSave: !!zPoster, posterName: `山海问天-羲和-追星.png`,
+    postcard: zPoster ? { caption: `羲和追星 · 低速伴飞达成 · Δv ${tr.fuelUsed.toFixed(2)} km/s`, draw: cv => drawChinaPoster(cv, zPoster) } : null });
   ui.hideToast();                      // an instruction for the flight ("how to drag a burn") has no place over the verdict
   setScreen('result'); ui.mode(null); S.retro = false; S.await = false;
 }
@@ -715,7 +754,7 @@ function applyCorrection(c) {
   sfx.play('burn'); R.flash([255, 225, 170], 0.14); R.shake(4); R.burst(s.x, s.y, [255, 210, 140], 30, 0.5);
 }
 function skip() {
-  if (relay.active()) return relay.skip();
+  if (flow.active()) return flow.skip();
   if (!S.traj || S.screen !== 'flight') return;
   const cur = Math.ceil(S.playIdx);
   let target = S.traj.n - 1;
@@ -728,7 +767,7 @@ function skip() {
   S.playing = true;
 }
 function pauseToggle() {
-  if (relay.active()) return relay.pause();
+  if (flow.active()) return flow.pause();
   if (S.screen !== 'flight') return;
   cancelDrag();                     // Space while a burn is being drafted drops the draft, nothing is spent
   S.playing = !S.playing;
@@ -741,9 +780,9 @@ function pauseToggle() {
 // ---------------------------------------------------------------- input
 function onDown(e) {
   gesture();
-  if (relay.active()) {
-    if (relay.down(e)) { try { e.target.setPointerCapture(e.pointerId); } catch (err) { /* not fatal */ } }
-    return;                                              // relay canvas never falls through into classic aim state
+  if (flow.active()) {
+    if (flow.down(e)) { try { e.target.setPointerCapture(e.pointerId); } catch (err) { /* not fatal */ } }
+    return;                                              // custom-flow canvas never falls through into classic aim state
   }
   if (S.drag) return;                                    // a second finger or palm never steals an active drag
   if (e.button != null && e.button > 0) return;
@@ -780,7 +819,7 @@ function moveAim(px, py) {
   setAim(dv, S.level.aimDir != null ? S.level.aimDir : Math.atan2(dx, -dy) / GS.DEG);
 }
 function onMove(e) {
-  if (relay.active() && relay.move(e)) return;
+  if (flow.active() && flow.move(e)) return;
   const d = S.drag;
   if (!d || d.id !== e.pointerId) return;
   if (d.scr !== S.screen) return cancelDrag();          // the screen changed under the pointer (R, Esc, ✕ 重试)
@@ -823,7 +862,7 @@ function onKeyDown(e) {
   if (S.modal) { if (k === 'Escape' || (S.modal === 'scrGuide' && (k === 'h' || k === 'H'))) closeModal(); return; }
   if (e.target && e.target.tagName === 'BUTTON' && (k === ' ' || k === 'Enter')) return;   // the button handles its own key
   if ((k === 'h' || k === 'H') && (S.screen === 'aim' || S.screen === 'flight')) { e.preventDefault(); openGuide(); return; }
-  if (relay.active() && relay.key(e)) return;            // the relay chapter: its own keys on its own screens
+  if (flow.active() && flow.key(e)) return;              // custom-flow levels: their own keys on their own screens
   if (S.screen === 'brief' && (k === 'Enter' || k === ' ')) { e.preventDefault(); return briefDone(); }
   if (S.screen === 'brief' && k === 'ArrowLeft') { e.preventDefault(); return briefPrev(); }
   if (S.screen === 'brief' && k === 'ArrowRight') { e.preventDefault(); return briefNext(); }
@@ -832,7 +871,7 @@ function onKeyDown(e) {
   if (S.screen === 'flight' && S.drag && S.drag.kb && kbKey(e)) return;   // a drafted keyboard burn owns the keys
   if (S.screen === 'result') {
     if (k === 'r' || k === 'R') return retry();
-    if ((k === 'n' || k === 'N') && S.traj && S.traj.outcome.success) return next();
+    if ((k === 'n' || k === 'N') && ((S.traj && S.traj.outcome.success) || (flow.active() && flow.state() && flow.state().outcome && flow.state().outcome.success))) return next();
     if (k === 'Escape') return map();
     return;
   }
@@ -862,7 +901,7 @@ function onKeyDown(e) {
   }
 }
 function resetAim() {
-  if (relay.active() && relay.state() && relay.state().phase === 'plan') { relay.retry(); return; }   // the first chapter: back to the suggested plan
+  if (flow.active() && flow.state() && flow.state().phase === 'plan') { flow.retry(); return; }
   const p = S.level && S.level.lockAim && S.level.preset;      // a locked plan only ever resets to itself
   setAim(p ? p.dv : 0, p ? p.phi : (S.level.aimDir != null ? S.level.aimDir : 0)); S.pvAt = 0;
 }
@@ -1114,9 +1153,9 @@ function openGuide() {
   cancelDrag();
   S.guidePaused = false;
   if (S.screen === 'flight') {
-    if (relay.active()) {
-      const rs = relay.state();
-      if (rs && rs.phase === 'flight' && rs.playing && !rs.decision) { relay.pause(); S.guidePaused = true; }
+    if (flow.active()) {
+      const rs = flow.state();
+      if (rs && rs.phase === 'flight' && rs.playing && !rs.decision) { flow.pause(); S.guidePaused = true; }
     } else if (S.playing) { S.playing = false; S.guidePaused = true; }
   }
   const g = guideFor(S.level, starsFor(S.level)), canRefill = S.screen === 'aim' && g.canRefill;
@@ -1127,11 +1166,11 @@ function openGuide() {
  *  working trajectory first, then tweak it. Physics and fuel accounting stay untouched. */
 function applyGuideReference() {
   if (!S.level || S.screen !== 'aim') return;
-  if (relay.active()) {
-    const g = guideFor(S.level, null), ex = g.relayExample;
-    if (!ex || !relay.applyExample(ex.theta, ex.day)) return;
+  if (flow.active()) {
+    const g = guideFor(S.level, null), ex = g.chinaExample || g.relayExample;
+    if (!ex || !flow.applyExample(ex)) return;
     closeModal();
-    ui.toast(`已填好：方向 ${ex.theta}°${ex.day ? ` · 第 ${ex.day} 天` : ''}。下一步：${ex.next}`, 'ok', 8000);
+    ui.toast(ex.next ? `已填入参考方案。${ex.next}` : `已填好：方向 ${ex.theta}°${ex.day ? ` · 第 ${ex.day} 天` : ''}。下一步：${ex.next || '发射'}`, 'ok', 9000);
     return;
   }
   const st = starsFor(S.level), ref = st && st.reference;
@@ -1143,6 +1182,30 @@ function applyGuideReference() {
   refreshPreview();
   const dayTxt = S.level.window ? `第 ${Math.round(S.t0Day)} 天 · ` : '';
   ui.toast(`已填入参考参数：${dayTxt}${ref.dv.toFixed(2)} km/s · 方向 ${ref.phi}°。可直接点「发射」，也可先微调`, 'ok', 6500);
+}
+function applyGuideAltReference() {
+  if (!S.level || S.screen !== 'aim' || !flow.active()) return;
+  const g = guideFor(S.level, null), alt = g.chinaAltExample;
+  if (!alt || !flow.applyExample(alt.plan)) return;
+  closeModal();
+  ui.toast(alt.plan.next || '已填入跳跃路线参考方案。', 'ok', 9000);
+}
+function savePoster() {
+  const cv = ui.el.postcardCv; if (!cv) return;
+  const name = ui._posterName || '山海问天-纪念图.png';
+  const fallback = () => { try { const a = document.createElement('a'); a.href = cv.toDataURL('image/png'); a.download = name; document.body.appendChild(a); a.click(); a.remove(); ui.toast('纪念图已导出（如浏览器未下载，可长按上方图片保存）', 'ok', 3600); } catch (e) { ui.toast('请长按上方图片保存到相册', 'ok', 3600); } };
+  if (!cv.toBlob) return fallback();
+  try {
+    cv.toBlob(blob => {
+      if (!blob) return fallback();
+      try {
+        const file = new File([blob], name, { type: 'image/png' });
+        if (navigator.canShare && navigator.canShare({ files: [file] }) && navigator.share) {
+          navigator.share({ files: [file], title: '山海问天 · 任务纪念帖' }).catch(err => { if (!err || err.name !== 'AbortError') fallback(); });
+        } else fallback();
+      } catch (e) { fallback(); }
+    }, 'image/png');
+  } catch (e) { fallback(); }
 }
 /** The running game follows the save's settings: after a toggle, a wipe or an import. */
 function applySettings() {
@@ -1197,9 +1260,10 @@ function boot() {
   S.demo.dv = ref ? ref.dv : null;
 
   ui = createUI(root, {
-    start, map, title, menu: requestExitToMap, briefPrev, briefNext, openGuide, applyGuideReference, selectLevel: openLevel, briefDone, launch, retry, next, settings: () => { ui.switches(S.save.settings); setModal('scrSettings'); },
+    start, map, title, menu: requestExitToMap, briefPrev, briefNext, openGuide, applyGuideReference, applyGuideAltReference, savePoster, openChina: () => openLevel('Z01'), selectLevel: openLevel, briefDone, launch, retry, next, settings: () => { ui.switches(S.save.settings); setModal('scrSettings'); },
     cards: () => { ui.cards(LEVELS, S.save); setModal('scrCards'); }, closeModal, resetAim, pause: pauseToggle, skip, abort: retry,
-    alt: () => relay.alt(), hintClose: () => relay.hintClose(), relayStep: n => relay.step(n), relaySlide: v => relay.slide(v),
+    alt: () => flow.alt(), hintClose: () => flow.hintClose(), relayStep: n => flow.step(n), relaySlide: v => flow.slide(v),
+    chinaCmd: (c, v, el) => flow.cmd(c, v, el), chinaInput: (k, v) => flow.input(k, v),
     time: setTime, timeShift: shiftTime, toggleSound, toggleMotion,
     export() { ui.el.saveIO.value = saveMod.encode(S.save); ui.toast('存档码已生成，复制保存即可', 'ok'); },
     import(code) {
@@ -1224,6 +1288,8 @@ function boot() {
   });
   if (unreadable != null) ui.toast('存档读不出来：原文已另存备份（gravity-sling.save.broken），本次从新存档开始', 'warn', 8000);
   relay = relayMod.createRelay({ S: () => S, ui: () => ui, R: () => R, sfx: () => sfx, persist, setScreen, qs, fmtTime, levels: () => LEVELS, safeFrame });
+  china = chinaMod.createChina({ S: () => S, ui: () => ui, R: () => R, sfx: () => sfx, persist, setScreen, qs, fmtTime, levels: () => LEVELS, safeFrame });
+  flow = makeFlowFacade();
   applySettings();
   if (!st) ui.toast('这个浏览器不让游戏保存进度：可用「设置 → 生成存档码」带走进度', 'warn', 10000);
   R = createRenderer(root.querySelector('#scene'));
@@ -1277,10 +1343,10 @@ function boot() {
   const cv = root.querySelector('#scene');
   cv.addEventListener('pointerdown', onDown);
   cv.addEventListener('pointermove', onMove);
-  cv.addEventListener('pointerup', e => { if (relay.active() && relay.up(e, false)) return; endDrag(e, false); });
+  cv.addEventListener('pointerup', e => { if (flow.active() && flow.up(e, false)) return; endDrag(e, false); });
   // a touch the system took away (an incoming call, a palm, a gesture) commits nothing
-  cv.addEventListener('pointercancel', e => { if (relay.active() && relay.up(e, true)) return; endDrag(e, true); });
-  cv.addEventListener('lostpointercapture', e => { if (relay.active() && relay.up(e, true)) return; if (S.drag && S.drag.id === e.pointerId) endDrag(e, true); });
+  cv.addEventListener('pointercancel', e => { if (flow.active() && flow.up(e, true)) return; endDrag(e, true); });
+  cv.addEventListener('lostpointercapture', e => { if (flow.active() && flow.up(e, true)) return; if (S.drag && S.drag.id === e.pointerId) endDrag(e, true); });
   cv.addEventListener('contextmenu', e => e.preventDefault());
   window.addEventListener('blur', () => cancelDrag());     // another window took the focus mid-drag
   window.addEventListener('keydown', onKeyDown);
@@ -1293,7 +1359,7 @@ function boot() {
     last = now;
     if (broken) return;
     try {
-      if (!relay.update(dt)) {                       // the relay chapter draws its own frames
+      if (!flow.update(dt)) {                        // custom-flow chapters draw their own frames
         if (S.screen === 'title' || S.screen === 'map') updateDemo(dt);
         updateFlight(dt);
         if (S.screen === 'aim' || S.drag) refreshPreview();
@@ -1329,6 +1395,7 @@ function boot() {
       popups: R.popups,                               // call-outs alive on the canvas right now ("卡冈图雅 · 转向 107°")
       fixedDir: S.level && S.level.aimDir != null ? S.level.aimDir : null,
       relay: relay.state(),                              // the first chapter (G01-G05): direction, launch day, the burn at Jupiter's rim
+      china: china && china.active() ? china.state() : null,
       drag: S.drag ? { kind: S.drag.kind, px: S.drag.px || 0, py: S.drag.py || 0, wasPlaying: !!S.drag.wasPlaying } : null,
       /* the burn under the pointer, exactly (world axes): not part of the plan until it is released */
       draft: S.drag && S.drag.kind === 'corr' && S.drag.c ? { i: S.drag.c.i, dvx: S.drag.c.dvx, dvy: S.drag.c.dvy } : null,
@@ -1351,6 +1418,7 @@ function boot() {
     probeScreen: () => { if (!S.traj) return null; const s = GS.sampleAt(S.traj, S.playIdx, TMP); return R.proj(s.x, s.y); },
     canvasSize: () => [R.width, R.height],
     open: id => openLevel(id), map, retry, briefDone, launch, pause: pauseToggle, skip,
+    chinaState: () => (china ? china.state() : null), chinaCmd: (c, v, el) => china.cmd(c, v, el), chinaInput: (k, v) => china.input(k, v),
     setTime: d => setTime(d),
     setAimPx: (dx, dy) => {
       if (S.screen !== 'aim') return;

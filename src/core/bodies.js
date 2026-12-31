@@ -96,12 +96,13 @@ function compileLevel(level) {
     byId[id] = b;
   }
   // The launch pad may also be a bare marker without a gravity ring (test levels, analytic benchmarks).
-  let launch = byId[level.launch] || byId.earth;
-  if (!launch) {
-    const id = level.launch || 'earth';
-    const def = Object.assign({}, (level.custom && level.custom[id]) || CATALOG[id], { soi: 0, mu: 0 });
-    launch = makeBody(id, def, phaseOf(id), mu);
+  const idL = level.launch || 'earth';
+  let launch = byId[idL];
+  if (!launch && ((level.custom && level.custom[idL]) || CATALOG[idL])) {
+    const def = Object.assign({}, (level.custom && level.custom[idL]) || CATALOG[idL], { soi: 0, mu: 0 });
+    launch = makeBody(idL, def, phaseOf(idL), mu);
   }
+  if (!launch) launch = byId.earth;
   if (!launch) throw new Error('level has no launch body: ' + level.id);
   let escapeR = 0;
   for (const b of bodies) escapeR = Math.max(escapeR, b.a + b.soi);

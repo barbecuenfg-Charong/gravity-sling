@@ -138,6 +138,7 @@ function createRelay(g) {
   function resetPlan() { setTheta(rl.R.theta.start); rl.day = rl.R.days[0]; rl.cells = 0; rl.pvDirty = true; }
   /** Fills reference theta / launch day from the guide modal while planning (never mid-flight). */
   function applyExample(theta, day) {
+    if (theta && typeof theta === 'object') { day = theta.day; theta = theta.theta; }
     if (!rl || rl.phase !== 'plan') return false;
     if (theta != null) setTheta(T.snapTheta(theta, rl.R));
     if (day != null && rl.R.days && rl.R.days.includes(day)) { rl.day = day; S().t0Day = day; }
@@ -656,7 +657,7 @@ function createRelay(g) {
     if (!rep.success) {                                           // the hint after two of a kind
       if (rl.fail.type === rep.fail) rl.fail.n++; else rl.fail = { type: rep.fail, n: 1, shown: false };
     } else rl.fail = { type: null, n: 0, shown: false };
-    const i = g.levels().indexOf(level), nx = g.levels()[i + 1];
+    const list = g.levels().filter(l => !l.track), i = list.indexOf(level), nx = list[i + 1];
     const lines = [rep.line];
     if (rep.success && !nx) lines.push('到这里，五章就走完了。沙盒还在星图上，随时去飞。');
     rl.phase = 'result';

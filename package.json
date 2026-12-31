@@ -12,7 +12,10 @@
     "verify:mobile": "node tools/verify-mobile.mjs",
     "verify:touch": "npm run verify:ipad && npm run verify:mobile",
     "solve": "node tools/solver.mjs",
-    "check": "npm run build && npm test && npm run e2e"
+    "check": "npm run build && npm test && npm run e2e",
+    "verify:china": "node tools/verify-china.mjs"
   },
-  "engines": { "node": ">=22" }
+  "engines": {
+    "node": ">=22"
+  }
 }

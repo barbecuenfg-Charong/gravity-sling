@@ -371,7 +371,7 @@ function simulate(level, plan, opts) {
       tau += DT_BASE * (u > 0 ? u * u : 0);
     }
 
-    if (!outcome) {
+    if (!outcome && !(opts && opts.integrateOnly)) { // integrateOnly (opt-in): skip mission verdicts, fly to interface/tMax
       sweep += Math.abs(px * y - py * x) / pr2;
       px = x; py = y; pr2 = x * x + y * y;
       const nr2 = x * x + y * y, nr = Math.sqrt(nr2), nv2 = vx * vx + vy * vy;

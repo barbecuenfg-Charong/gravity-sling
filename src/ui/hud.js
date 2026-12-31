@@ -7,6 +7,14 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;',
 /* The relay chapter has no stars: what the star map shows for it is the pass and the best plan. */
 const { burnWord, ACHIEVEMENTS, ACH_ORDER } = require('../game/relayText');
 const { relayRules } = require('../core/relay');
+const { levelUnlocked, nextInTrack, prevInTrack } = require('../game/levels');
+const CHINA_FEAT = { companion: '羲和追星', gather: '五色入舱', return: '归壤着陆', skip: '一跃九霄' };
+function chinaFoot(l, save) {
+  const p = save.progress[l.id] || { stars: 0 }, rec = (save.china && save.china.records && save.china.records[l.id]) || null;
+  if (!p.stars) return l.chinaModel === 'sample' ? '三方案采样 · 微重力复飞' : l.chinaModel === 'return' ? '轨道修正 · 大气再入回家' : '出发窗口 · 同速伴飞';
+  const stars = STARS(p.stars), extra = rec && rec.badge ? ' · ' + rec.badge : '';
+  return stars + ' 已完成' + extra;
+}
 
 /** What the star map says about a relay-chapter level: what it is about, or the pass and the best plan. */
 function relayFoot(l, save) {
@@ -46,6 +54,7 @@ function createUI(root, h) {
     <output id="timeOut" for="timeRange">第 0 天</output>
     <span class="time-win" id="timeWin"></span>
   </div>
+  <div id="chinaCtl" class="china-ctl" style="display:none" aria-label="中国深空专属控制台"></div>
   <div id="relayCtl" style="display:none" aria-label="首航方向与出发日">
     <span class="lbl">方向</span>
     <button class="small" id="rcMinus" aria-label="方向减一档">−</button>
@@ -65,6 +74,7 @@ function createUI(root, h) {
 </div>
 </div>
 <div id="relayPanel" class="panel" style="display:none" role="dialog" aria-labelledby="rpTitle"></div>
+<div id="chinaPanel" class="panel china-panel" style="display:none" role="dialog" aria-labelledby="cnPanelTitle"></div>
 <div id="relayHintBox" class="panel" style="display:none" role="status"><span id="relayHintText"></span><button class="icon small" id="btnRelayHintX" aria-label="关闭提示">✕</button></div>
 <div id="toast" role="status"></div>
 <section class="screen" id="scrTitle"><div class="card" id="titleCard">
@@ -73,13 +83,17 @@ function createUI(root, h) {
   <h1>逃逸太阳系</h1><div class="sub">GRAVITY SLING</div>
   <div class="hero-rule"><i></i><i></i><i></i></div>
   <p>借一颗行星的力，把探测器甩出太阳系。<br>你拖出的每一条线，都由真实的引力算出来。</p>
-  <div class="hero-specs"><div><b>16</b><span>任务关卡</span></div><div><b>RK4</b><span>轨道积分</span></div><div><b>LOCAL</b><span>零外部依赖</span></div></div>
+  <div class="hero-specs"><div><b>19</b><span>任务关卡</span></div><div><b>RK4</b><span>轨道积分</span></div><div><b>LOCAL</b><span>零外部依赖</span></div></div>
+  <button class="china-banner" id="btnTitleChina"><span class="cb-seal">山海</span><span class="cb-text"><b>中国深空 · 山海问天</b><small>天问二号三部曲：羲和追星 · 玄女采石 · 女娲归壤</small></span><span class="cb-arrow">→</span></button>
   <div class="btns"><button class="primary" id="btnStart">开始</button><button id="btnTitleMap">星图</button><button id="btnTitleSet">设置</button></div>
   <p class="muted">拖拽瞄准 · 滑动时间等待发射窗口 · 失败随时重来，不扣任何东西</p>
 </div></section>
 <section class="screen" id="scrMap"><div class="card" id="mapCard">
   <div class="card-kicker">MISSION MANIFEST · 任务清单</div><h2>星图</h2><div class="sub" id="mapSub"></div>
   <div class="map-meter" aria-hidden="true"><i id="mapMeter"></i></div>
+  <div class="map-filters" id="mapFilters" role="group" aria-label="星图任务线筛选">
+    <button class="mf on" data-mfilter="all">全部</button><button class="mf" data-mfilter="china">中国深空</button><button class="mf" data-mfilter="main">逃逸主线</button><button class="mf" data-mfilter="interstellar">星际特别</button>
+  </div>
   <div class="chapters" id="chapters"></div>
   <div class="btns"><button id="btnMapTitle">返回标题</button><button id="btnCards">科普卡</button><button id="btnSettings">设置</button></div>
 </div></section>
@@ -95,11 +109,14 @@ function createUI(root, h) {
 <section class="screen" id="scrResult"><div class="card" id="resultCard">
   <div class="card-kicker" id="resKicker">TELEMETRY REPORT · 飞行结算</div><div class="verdict" id="resVerdict"></div><div class="stars" id="resStars"></div>
   <p id="resText"></p>
+  <div class="cr-mid"><div class="cr-left">
   <div class="stats" id="resStats"></div>
   <div class="fact" id="resFact" style="display:none"></div>
-  <div class="postcard" id="resPostcard" style="display:none"><canvas id="postcardCv" width="440" height="220" aria-label="土星来信：轨迹缩略图"></canvas><div class="cap" id="postcardCap"></div></div>
   <div class="ach" id="resAch" style="display:none"></div>
   <details class="scinote" id="resSci" style="display:none"><summary>科学说明</summary><p class="scifact" style="display:none"></p><p>轨道与任务经过简化：全程按太阳、木星（和土星）的真实质量比计算引力，但行星大小、出发条件、取景区和时间压缩是为游戏设的。是否借到力看的是飞掠前后轨道能量的变化（出相遇区时减进入时，大于 0.05 才算）；速率读数只是帮助理解，两者偶尔不同号。7.20 AU 只是这一关的目标线，不是逃逸；60 AU 是验证逃逸的距离，真实的星际空间边界（日球层顶）在约 120 AU。</p></details>
+  </div><div class="cr-right">
+  <div class="postcard" id="resPostcard" style="display:none"><canvas id="postcardCv" width="440" height="220" aria-label="任务纪念图"></canvas><div class="cap" id="postcardCap"></div><button class="small poster-save" id="btnPoster" style="display:none">保存纪念图</button></div>
+  </div></div>
   <div class="btns"><button id="btnResMap">星图</button><button id="btnRetry">再试一次 <kbd>R</kbd></button><button id="btnResAlt" class="primary" style="display:none">回去拍一张</button><button class="primary" id="btnNext">下一关 <kbd>N</kbd></button></div>
 </div></section>
 <section class="screen" id="scrSettings"><div class="card">
@@ -129,7 +146,7 @@ function createUI(root, h) {
   <details class="guide-ref" id="guideRefWrap"><summary>卡关了？查看成功范围与参考参数（点开展开）</summary><div id="guideRef"></div></details>
   </div>
   <p class="guide-foot">快捷键：H 打开 / 关闭本说明 · Esc 关闭 · 看完飞行仍是暂停，不会替你偷跑。</p>
-  <div class="btns"><button id="btnGuideRefill" style="display:none">按参考参数填入瞄准</button><button class="primary" id="btnGuideClose">知道了，继续</button></div>
+  <div class="btns guide-btns"><button id="btnGuideRefill" style="display:none">按参考参数填入瞄准</button><button id="btnGuideAlt" style="display:none">跳跃路线示例</button><button class="primary" id="btnGuideClose">知道了，继续</button></div>
 </div></section>`;
 
   const $ = id => root.querySelector('#' + id);
@@ -139,7 +156,7 @@ function createUI(root, h) {
     'resStars', 'resText', 'resStats', 'resFact', 'btnNext', 'btnRetry', 'briefTag', 'briefTitle', 'briefSub', 'briefText', 'briefTeach',
     'briefObj', 'btnBriefGo', 'btnBriefBack', 'btnBriefPrev', 'btnBriefNext', 'btnMapTitle', 'timeWin', 'swSound', 'swMotion', 'saveIO', 'cardList', 'relayCtl', 'rcAngle', 'rcMinus', 'rcPlus', 'relayThetaRange', 'rcDays', 'relayPanel',
     'relayHintBox', 'relayHintText', 'btnRelayHintX', 'btnResAlt', 'resPostcard', 'postcardCv', 'postcardCap', 'resAch', 'resSci', 'mapMeter', 'briefMeta', 'resKicker', 'btnGuide', 'guideTitle', 'guideSub', 'guideGoal', 'guideSteps', 'guideTips', 'guideTipsWrap',
-    'guideRefWrap', 'guideRef', 'btnGuideRefill', 'guideBody'].forEach(k => { el[k] = $(k); });
+    'guideRefWrap', 'guideRef', 'btnGuideRefill', 'guideBody', 'btnTitleChina', 'chinaCtl', 'chinaPanel', 'btnPoster', 'btnGuideAlt', 'mapFilters'].forEach(k => { el[k] = $(k); });
   const screens = ['scrTitle', 'scrMap', 'scrBrief', 'scrResult', 'scrSettings', 'scrCards', 'scrGuide'];
 
   const ui = {
@@ -172,7 +189,7 @@ function createUI(root, h) {
     // write only on a change, or assistive technology is flooded (and the DOM churns for nothing)
     status(text, kind, pulse) {
       const cls = 'chip' + (kind ? ' ' + kind : '') + (pulse ? ' pulse' : '');
-      if (el.statusChip.textContent !== text) el.statusChip.textContent = text;
+      if (ui._statusTxt !== text) { el.statusChip.innerHTML = '<span class="st-txt">' + esc(text) + '</span>'; ui._statusTxt = text; }
       if (el.statusChip.className !== cls) el.statusChip.className = cls;
     },
     sound(on) { el.btnSound.textContent = on ? '♪' : '♪̸'; el.btnSound.setAttribute('aria-pressed', String(on)); el.btnSound.style.opacity = on ? 1 : 0.5; },
@@ -201,40 +218,61 @@ function createUI(root, h) {
     hint(html) { if (ui._hint !== html) { ui._hint = html; el.hint.innerHTML = html; } },
     readout(html) { if (ui._readout !== html) { ui._readout = html; el.readout.innerHTML = html; } },
     map(levels, save, nextId) {
-      // stars belong to the classic levels; the relay chapter is counted in achievements
-      const classic = levels.filter(l => !l.sandbox && l.model !== 'relay');
+      // top meter counts the classic campaign stars (30); China and relay tracks have their own records
+      const classic = levels.filter(l => !l.sandbox && !l.model && !l.track);
       const total = classic.reduce((s, l) => s + ((save.progress[l.id] || {}).stars || 0), 0);
+      const chinaList = levels.filter(l => l.track === 'china');
+      const chinaStars = chinaList.reduce((s, l) => s + ((save.progress[l.id] || {}).stars || 0), 0);
       const ach = (save.relay && save.relay.achievements) || [];
-      el.mapSub.textContent = `已获 ★ ${total} / ${classic.length * 3}` + (ach.length ? ` · 壮举 ${ach.length} / ${ACH_ORDER.length}` : '');
+      el.mapSub.textContent = `已获 ★ ${total} / ${classic.length * 3}` + ` · 山海 ${chinaStars} / ${chinaList.length * 3}` + (ach.length ? ` · 壮举 ${ach.length} / ${ACH_ORDER.length}` : '');
       el.mapMeter.style.width = Math.round(total / Math.max(1, classic.length * 3) * 100) + '%';
       const chapters = [];
-      // a save from before the relay chapter existed keeps what it had unlocked: any classic progress
-      // opens the first classic level, whatever the new first chapter has to offer
-      const classicProgress = Object.keys(save.progress).some(id => /^[1-4]-\d/.test(id));
       levels.forEach(l => {
-        const idx = levels.indexOf(l);
-        const prevDone = idx > 0 && !!(save.progress[levels[idx - 1].id] && save.progress[levels[idx - 1].id].stars);
-        const unlocked = l.sandbox ? !!(save.progress['1-2'] && save.progress['1-2'].stars) : idx === 0 || prevDone || (l.id === '1-1' && classicProgress);
+        const unlocked = levelUnlocked(l, save);
         const p = save.progress[l.id] || { stars: 0 };
-        const relay = l.model === 'relay';
-        // the best run so far, next to its stars: the number the star bars on the result card are about
-        const best = !l.sandbox && !relay && p.stars > 0 && p.bestFuel > 0 ? `<i>最佳 Δv ${p.bestFuel.toFixed(1)}</i>` : '';
-        const title = l.sandbox ? '自由飞行' : relay ? '序章 · 借力远航' : '经典 · ' + (l.chapter === 1 ? '第一章 逃逸线' : l.chapter === 2 ? '第二章 深空线' : l.chapter === 3 ? '第三章 任务线' : l.chapter === 4 ? '第四章 星际穿越' : '更多');
+        const relay = l.model === 'relay', china = l.track === 'china';
+        const best = !l.sandbox && !relay && !china && p.stars > 0 && p.bestFuel > 0 ? `<i>最佳 Δv ${p.bestFuel.toFixed(1)}</i>` : '';
+        const title = l.sandbox ? '自由飞行' : china ? '中国深空 · 山海问天' : relay ? '序章 · 借力远航' : '经典 · ' + (l.chapter === 1 ? '第一章 逃逸线' : l.chapter === 2 ? '第二章 深空线' : l.chapter === 3 ? '第三章 任务线' : l.chapter === 4 ? '第四章 星际穿越' : '更多');
+        const group = l.sandbox ? 'sandbox' : china ? 'china' : relay ? 'relay' : (l.chapter === 4 ? 'interstellar' : 'main');
         let ch = chapters.find(c => c.title === title);
-        if (!ch) { ch = { title, items: [] }; chapters.push(ch); }
-        const prev = l.sandbox ? levels.find(x => x.id === '1-2') : (idx > 0 ? levels[idx - 1] : null);   // the sandbox unlocks on 1-2, not on its neighbour
-        ch.items.push(`<button class="lvl${l.sandbox ? ' sandbox' : ''}${unlocked ? '' : ' locked'}${l.id === nextId ? ' next' : ''}" data-id="${l.id}"${unlocked ? '' : ' aria-disabled="true"'} data-prev="${prev ? esc(prev.name) : ''}" aria-label="${esc(l.name)}${unlocked ? '' : '（未解锁）'}">
+        if (!ch) { ch = { title, group, items: [] }; chapters.push(ch); }
+        const prev = l.sandbox ? levels.find(x => x.id === '1-2') : prevInTrack(l);
+        const cls = l.sandbox ? ' sandbox' : china ? ' china-lvl' : '';
+        ch.items.push(`<button class="lvl${cls}${unlocked ? '' : ' locked'}${l.id === nextId ? ' next' : ''}" data-id="${l.id}"${unlocked ? '' : ' aria-disabled="true"'} data-prev="${prev ? esc(prev.name) : ''}" aria-label="${esc(l.name)}${unlocked ? '' : '（未解锁）'}">
           <b>${unlocked ? esc(l.name) : `<i class="lock-mark">LOCK</i>${esc(l.name)}`}</b><span>${esc(l.probe)} · ${esc(l.objectiveText)}</span>
-          <span class="stars">${l.sandbox ? '∞ 次修正 · 全部行星' : relay ? relayFoot(l, save) : STARS(p.stars) + best}</span></button>`);
+          <span class="stars">${l.sandbox ? '∞ 次修正 · 全部行星' : relay ? relayFoot(l, save) : china ? chinaFoot(l, save) : STARS(p.stars) + best}</span></button>`);
       });
-      el.chapters.innerHTML = chapters.map(c => `<div class="chapter"><h3>${c.title}</h3><div class="levels">${c.items.join('')}</div></div>`).join('');
+      el.chapters.innerHTML = chapters.map(c => `<div class="chapter" data-group="${c.group}"><h3>${c.title}</h3><div class="levels">${c.items.join('')}</div></div>`).join('');
       el.chapters.querySelectorAll('.lvl').forEach(b => b.addEventListener('click', () => {
-        if (b.classList.contains('locked')) {   // a locked card still answers: say what unlocks it instead of doing nothing
-          ui.toast(b.dataset.prev ? `先完成「${b.dataset.prev}」即可解锁` : '完成前面的任务即可解锁', 'warn', 3200);
-          return;
-        }
+        if (b.classList.contains('locked')) { ui.toast(b.dataset.prev ? `先完成「${b.dataset.prev}」即可解锁` : '完成前面的任务即可解锁', 'warn', 3200); return; }
         h.selectLevel(b.dataset.id);
       }));
+      ui.applyMapFilter(ui._mapFilter || 'all');
+    },
+    applyMapFilter(f) {
+      ui._mapFilter = f;
+      root.querySelectorAll('#mapFilters .mf').forEach(b => b.classList.toggle('on', b.dataset.mfilter === f));
+      root.querySelectorAll('#chapters .chapter').forEach(c => {
+        const g = c.dataset.group, show = f === 'all' || (f === 'main' ? (g === 'main' || g === 'relay') : g === f);
+        c.style.display = show ? '' : 'none';
+      });
+      el.chapters.scrollTop = 0;
+    },
+    chinaShow(on) {
+      el.chinaCtl.style.display = on ? (document.body.classList.contains('m-mode') ? 'flex' : 'flex') : 'none';
+      if (!on) ui._chinaKey = null;
+      if (!on) el.relayCtl.style.display = 'none';
+      if (on) { el.relayCtl.style.display = 'none'; el.timeRow.style.display = 'none'; document.body.classList.remove('has-time'); }
+    },
+    chinaHtml(html, key) { if (ui._chinaKey !== key) { el.chinaCtl.innerHTML = html; ui._chinaKey = key; } },
+    chinaPanelShow(on, html, key) {
+      if (on && html != null && ui._chinaPHtml !== key) { el.chinaPanel.innerHTML = html; ui._chinaPHtml = key; }
+      el.chinaPanel.style.display = on ? 'block' : 'none';
+      document.body.classList.toggle('deciding', !!on);
+      if (!on) { ui._chinaPKey = null; ui._chinaPHtml = null; }
+    },
+    chinaPanelRefresh(html, key) {
+      if (ui._chinaPHtml !== key) { el.chinaPanel.innerHTML = html; ui._chinaPHtml = key; }
     },
     brief(level, first) {
       el.briefTag.textContent = first ? '新任务' : '任务简报';
@@ -243,15 +281,17 @@ function createUI(root, h) {
       el.briefText.textContent = level.brief;
       el.briefTeach.innerHTML = level.teach.map(t => `<li>${esc(t)}</li>`).join('');
       el.briefObj.textContent = level.objectiveText;
-      const fuelTxt = level.model === 'relay' ? '定值 1.99 km/s' : `${(level.fuel || 0).toFixed(1)} km/s Δv`;
-      const winTxt = level.window ? `第 ${level.window[0]}–${level.window[1]} 天` : '不受发射日限制';
-      const corTxt = level.model === 'relay' ? (level.id === 'G04' || level.id === 'G05' ? '出区点火 ≤ 4 格' : '规划期转向') : `${level.corrections || 0} 次中途点火`;
+      const fuelTxt = level.model === 'relay' ? '定值 1.99 km/s' : level.chinaModel === 'sample' ? '等效 105 cm/s' : level.chinaModel === 'return' ? '修正预算 5 km/s' : `${(level.fuel || 0).toFixed(1)} km/s Δv`;
+      const winTxt = level.chinaModel === 'sample' ? '自转相位对齐（可玩）' : level.chinaModel === 'return' ? '预置返程轨道' : level.window ? `第 ${level.window[0]}–${level.window[1]} 天` : '不受发射日限制';
+      const corTxt = level.model === 'relay' ? (level.id === 'G04' || level.id === 'G05' ? '出区点火 ≤ 4 格' : '规划期转向')
+        : level.chinaModel === 'sample' ? '3 种方案 + 复飞推力' : level.chinaModel === 'return' ? '2 站修正 + 2 次配平' : `${level.corrections || 0} 次中途点火`;
       el.briefMeta.innerHTML = [['任务编号', level.id], ['燃料预算', fuelTxt], ['发射窗口', winTxt], ['修正权限', corTxt]]
         .map(([k, v]) => `<div><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('');
     },
     result(o) {
       // the relay chapter's card carries more (a postcard, achievements): it is laid out tighter
       root.querySelector('#resultCard').classList.toggle('relay', !!o.relay);
+      root.querySelector('#resultCard').classList.toggle('china-card', !!o.chinaCard);
       el.resVerdict.textContent = o.title;
       el.resVerdict.className = 'verdict ' + (o.success ? 'ok' : 'bad');
       if (el.resKicker) el.resKicker.textContent = (o.sandbox ? 'FREE FLIGHT' : o.success ? 'MISSION ACCOMPLISHED' : 'FLIGHT ANOMALY') + ' · 飞行结算';
@@ -262,7 +302,7 @@ function createUI(root, h) {
       el.resStats.innerHTML = o.stats.map(([k, v]) => `<div><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('');
       // on a short window the relay chapter's card folds the fact card into the science note, so the
       // buttons stay in view
-      const short = !!o.relay && window.innerHeight <= 560, factHtml = o.fact
+      const short = (window.innerHeight <= 560 && !!o.relay) || (window.innerHeight <= 800 && !!o.chinaCard), factHtml = o.fact
         ? `<b>科普卡 · ${esc(o.fact.title)}</b><br>${esc(o.fact.text)}<br><span style="color:var(--dim);font-size:11.5px">公开资料概述；本关轨道、天体尺寸与引力为可玩简化</span>` : '';
       el.resFact.style.display = o.fact && !short ? 'block' : 'none';
       const scifact = el.resSci.querySelector('.scifact');
@@ -280,9 +320,13 @@ function createUI(root, h) {
       if (o.alt) el.btnResAlt.textContent = o.alt;
       el.resAch.style.display = o.achievements && o.achievements.length ? 'block' : 'none';
       if (o.achievements && o.achievements.length) el.resAch.innerHTML = o.achievements.map(id => ACHIEVEMENTS[id] && `<div><b>壮举 · ${esc(ACHIEVEMENTS[id].name)}</b>${o.achievementsNew && o.achievementsNew.includes(id) ? ' · 新获得' : ''}<br><i class="sep"> · </i>${esc(ACHIEVEMENTS[id].text)}</div>`).join('');
-      el.resSci.style.display = o.science ? 'block' : 'none';
-      if (o.science) el.resSci.open = false;
+      el.resSci.style.display = (o.science || (o.fact && short)) ? 'block' : 'none';
+      if (o.science || (o.fact && short)) el.resSci.open = false;
       el.resPostcard.style.display = o.postcard ? '' : 'none';      // '' so the style sheet may lay it out as a row on short windows
+      el.resPostcard.classList.toggle('china-poster', !!o.chinaPoster);
+      root.querySelector('#resultCard').classList.toggle('has-poster', !!o.postcard);
+      el.btnPoster.style.display = o.posterSave && o.postcard ? '' : 'none';
+      ui._posterName = o.posterName || '山海问天-纪念图.png';
       if (o.postcard) {
         el.postcardCap.textContent = o.postcard.caption;
         const touchBig = document.body.classList.contains('touch-ui') && window.innerHeight > 560;
@@ -311,12 +355,22 @@ function createUI(root, h) {
       if (el.guideBody) el.guideBody.scrollTop = 0;
       el.guideRef.innerHTML = (g.success ? `<p><b>实测成功区间：</b>${esc(g.success)}</p>` : '') + (g.example ? `<p><b>参考参数：</b>${esc(g.example)}</p>` : '');
       el.btnGuideRefill.style.display = canRefill ? 'inline-block' : 'none';
+      el.btnGuideRefill.textContent = g.refillLabel || '按参考参数填入瞄准';
+      el.btnGuideAlt.style.display = (canRefill && g.chinaAltExample) ? 'inline-block' : 'none';
+      if (g.chinaAltExample) el.btnGuideAlt.textContent = g.chinaAltExample.label || '跳跃路线示例';
     },
   };
 
   // ---- wiring -------------------------------------------------------------
   const click = (id, fn) => $(id).addEventListener('click', ev => { fn(ev); if (ev.currentTarget && ev.currentTarget.blur) ev.currentTarget.blur(); });
   click('btnStart', () => h.start()); click('btnTitleMap', () => h.map()); click('btnTitleSet', () => h.settings());
+  click('btnTitleChina', () => h.openChina && h.openChina()); click('btnGuideAlt', () => h.applyGuideAltReference && h.applyGuideAltReference());
+  click('btnPoster', () => h.savePoster && h.savePoster());
+  root.querySelector('#mapFilters').addEventListener('click', e => { const b = e.target.closest('[data-mfilter]'); if (b) ui.applyMapFilter(b.dataset.mfilter); });
+  for (const host of [el.chinaCtl, el.chinaPanel]) {
+    host.addEventListener('click', e => { const b = e.target.closest('[data-cn-cmd]'); if (!b || b.disabled) return; h.chinaCmd && h.chinaCmd(b.dataset.cnCmd, b.dataset.cnVal != null ? b.dataset.cnVal : '', b); b.blur(); });
+    host.addEventListener('input', e => { const inp = e.target.closest('[data-cn-input]'); if (inp) h.chinaInput && h.chinaInput(inp.dataset.cnInput, parseFloat(inp.value)); });
+  }
   click('btnMenu', () => h.menu()); click('btnMapTitle', () => h.title()); click('btnSettings', () => h.settings()); click('btnCards', () => h.cards());
   click('btnSetClose', () => h.closeModal()); click('btnCardsClose', () => h.closeModal());
   click('btnSetX', () => h.closeModal()); click('btnCardsX', () => h.closeModal());

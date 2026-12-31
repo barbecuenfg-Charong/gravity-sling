@@ -207,9 +207,26 @@ let calibration = {};
 try { calibration = require('./calibration.json'); } catch (e) { calibration = {}; }
 
 const { RELAY_LEVELS } = require('./relayLevels');
-const LEVELS = RELAY_LEVELS.concat(CLASSIC_LEVELS);      // the campaign: the relay chapter first, then the classic ones
+const { CHINA_LEVELS } = require('./chinaLevels');
+const LEVELS = RELAY_LEVELS.concat(CHINA_LEVELS, CLASSIC_LEVELS);
 
 function byId(id) { return LEVELS.find(l => l.id === id); }
+/* Progression tracks: main campaign (relay G01-G05 -> classic 1-1..4-3) stays linear as before;
+ * the China track (Z01-Z03) unlocks and advances inside itself. Z01 is open from the first launch. */
+function trackKey(l) { return l.track === 'china' ? 'china' : l.sandbox ? 'sandbox' : 'main'; }
+function trackLevels(l) { return LEVELS.filter(x => !x.sandbox && trackKey(x) === trackKey(l)); }
+function prevInTrack(l) { const a = trackLevels(l); return a[a.indexOf(l) - 1] || null; }
+function nextInTrack(l) { const a = trackLevels(l); return a[a.indexOf(l) + 1] || null; }
+function levelUnlocked(l, save) {
+  const p = (save && save.progress) || {};
+  if (!l) return false;
+  if (l.sandbox) return !!(p['1-2'] && p['1-2'].stars > 0);
+  if (trackKey(l) === 'china') { const prev = prevInTrack(l); return !prev || !!(p[prev.id] && p[prev.id].stars > 0); }
+  const prev = prevInTrack(l);
+  if (!prev) return true;
+  if (p[prev.id] && p[prev.id].stars > 0) return true;
+  return l.id === '1-1' && Object.keys(p).some(id => /^[1-4]-\d/.test(id));
+}
 function starsFor(level) { return calibration[level.id] || null; }
 function threeStarBar(cal) { return cal ? (cal.three != null ? cal.three : cal.par + 0.05) : Infinity; }
 /* Stars for a successful flight: one for succeeding, two for no more fuel than the median success,
@@ -222,4 +239,4 @@ function starsForFuel(level, fuelUsed) {
   return shown <= threeStarBar(cal) ? 3 : shown <= cal.two ? 2 : 1;
 }
 
-module.exports = { LEVELS, byId, starsFor, starsForFuel, threeStarBar, calibration };
+module.exports = { LEVELS, byId, starsFor, starsForFuel, threeStarBar, calibration, trackKey, trackLevels, prevInTrack, nextInTrack, levelUnlocked };

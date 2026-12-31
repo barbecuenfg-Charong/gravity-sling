@@ -615,4 +615,138 @@ body.m-mode .rp-visual .rp-vis-cap{font-size:11px;padding:3px 7px}
   body.t-mode #relayPanel .rp-legend,body.m-mode #relayPanel .rp-legend{display:none}
 }
 
+/* ============================================================================
+ * 中国深空 · 山海问天 — mythological Chinese chapter & return segment UI
+ * ==========================================================================*/
+html,body{overscroll-behavior:none}
+.guide-body,#chapters,.card,#chinaPanel,#relayPanel{overscroll-behavior:contain}
+.china-banner{width:100%;max-width:460px;display:flex;align-items:center;gap:12px;text-align:left;padding:10px 14px;margin:14px 0 4px;
+  background:linear-gradient(90deg,rgba(160,45,34,.32),rgba(226,174,80,.10));border:1px solid rgba(232,182,95,.62);border-left:4px solid #d64a38;color:#f6ead2;border-radius:3px}
+.china-banner:hover{border-color:#f5c86e;background:linear-gradient(90deg,rgba(190,55,40,.42),rgba(226,174,80,.18))}
+.china-banner .cb-seal{flex:none;width:36px;height:36px;display:flex;align-items:center;justify-content:center;background:#c6382b;color:#fff3e4;font:700 14px "Songti SC","SimSun",serif;border-radius:2px;box-shadow:inset 0 0 0 2px rgba(255,235,215,.55)}
+.china-banner .cb-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.china-banner .cb-text b{font:600 16px "Songti SC","STSong","SimSun",serif;color:#ffe8b8;letter-spacing:.06em}
+.china-banner .cb-text small{font-size:11.5px;color:#cbd9ec;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.china-banner .cb-arrow{color:#f5c86e;font-size:20px}
+
+.map-filters{display:flex;flex-wrap:wrap;gap:7px;margin:6px 0 10px}
+.map-filters .mf{padding:6px 12px;min-height:34px;font-size:12.5px;border-color:rgba(116,235,255,.22)}
+.map-filters .mf.on{border-color:#f5c86e;color:#ffe3a0;background:rgba(245,200,110,.14)}
+.lvl.china-lvl{border-left:3px solid #d64a38;background:linear-gradient(90deg,rgba(180,55,40,.12),rgba(8,18,36,.72))}
+.lvl.china-lvl b{color:#ffe6b5}
+.lvl.china-lvl.next{border-color:rgba(245,200,110,.6)}
+
+.china-ctl{width:100%;flex-direction:column;align-items:stretch;gap:8px;padding:9px 12px;background:rgba(8,16,32,.95);border:1px solid rgba(245,200,110,.36);border-left:3px solid #d64a38;border-radius:3px;pointer-events:auto}
+.cn-modes,.cn-route-btns{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.cn-mode,.cn-route{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:44px;padding:6px 8px;border:1px solid rgba(116,235,255,.24);background:rgba(12,26,50,.8);color:#e4eefb;font-family:var(--font)}
+.cn-mode b,.cn-route b{font-size:14px;color:#f4e4c4}
+.cn-mode small,.cn-route small{font-size:11px;color:#9fb8d6}
+.cn-mode.on,.cn-route.on{border-color:#f5c86e;background:rgba(245,200,110,.18);box-shadow:inset 0 0 0 1px rgba(245,200,110,.3)}
+.cn-mode.on b,.cn-route.on b{color:#ffd87e}
+.cn-bar{display:flex;align-items:center;gap:10px}
+.cn-bar .lbl{font-size:13px;color:#f3d9a0;font-weight:600;white-space:nowrap}
+.cn-bar input[type=range]{flex:1;min-width:90px}
+.cn-bar output{min-width:74px;text-align:right;font:600 13px var(--mono);color:#8fe8f8}
+.cn-fine{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;color:#c9d9ec}
+.cn-steps{display:flex;gap:5px}
+.cn-steps button{min-width:42px;min-height:36px;padding:4px 8px;font-size:13px}
+.cn-re-badges{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;font-size:12px}
+.cn-re-badges span{padding:3px 8px;border-radius:2px;background:rgba(255,255,255,.04)}
+.cn-re-badges .ok{color:#7ef0b2;border:1px solid rgba(126,240,178,.32)}
+.cn-re-badges .bad{color:#ff9aa8;border:1px solid rgba(255,120,140,.32)}
+
+#chinaPanel{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(780px,calc(100vw - 32px));max-height:86vh;overflow-y:auto;z-index:14;
+  padding:20px 24px;background:rgba(6,14,30,.97);border:1px solid rgba(245,200,110,.58);border-left:4px solid #d64a38;box-shadow:0 18px 60px rgba(0,0,0,.55);backdrop-filter:blur(12px);color:var(--ink)}
+.cn-p-kicker{font:600 11px var(--mono);color:#f5c86e;letter-spacing:.14em;margin-bottom:4px}
+#chinaPanel h3{margin:2px 0 6px;font:700 22px "Songti SC","STSong","SimSun",serif;color:#ffebbe}
+.cn-p-sub{margin:0 0 10px;font-size:13px;line-height:1.6;color:#c3d3e8}
+.cn-opt-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:9px;margin:12px 0}
+.cn-opt{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;text-align:left;gap:4px;min-height:62px;padding:9px 12px;line-height:1.35;border:1px solid rgba(116,235,255,.25)}
+.cn-opt b{font-size:13.5px;color:#eef5ff}
+.cn-opt small{font-size:11.5px;color:#c0d2ea}
+.cn-opt.ok{border-color:rgba(80,230,150,.55);background:rgba(30,100,70,.18)} .cn-opt.ok small{color:#8ff0b8}
+.cn-opt.warn{border-color:rgba(245,200,110,.5);background:rgba(120,85,25,.16)} .cn-opt.warn small{color:#ffe09c}
+.cn-opt.bad{border-color:rgba(255,110,120,.42);background:rgba(100,25,35,.18)} .cn-opt.bad small{color:#ffacb6}
+.cn-p-btns{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px;margin-top:14px;padding-top:10px;border-top:1px solid rgba(116,235,255,.15);position:sticky;bottom:-20px;background:rgba(6,14,30,.98);padding-bottom:4px}
+.cn-p-btns button{min-height:44px;padding:9px 18px;font-size:14px}
+.cn-btn-ghost{border-color:rgba(160,190,220,.3)}
+.cn-btn-main{background:#f5c86e;color:#101826;border-color:#f5c86e;font-weight:600}
+.cn-p-trim{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin:14px 0;font-size:13.5px;color:#f5e2bc}
+.cn-p-trim input[type=range]{flex:1;min-width:180px;height:32px}
+.cn-p-trim output{min-width:56px;text-align:right;font:700 15px var(--mono);color:#8fe8f8}
+.cn-p-summary{padding:10px 12px;border-radius:2px;font-weight:600;font-size:13.5px;line-height:1.55}
+.cn-p-summary.ok{background:rgba(30,110,70,.2);border-left:4px solid #4ade80;color:#a8f5c8}
+.cn-p-summary.warn{background:rgba(120,85,25,.22);border-left:4px solid #f5c86e;color:#ffe2a4}
+.cn-p-summary.bad{background:rgba(120,30,40,.24);border-left:4px solid #fb7185;color:#ffb8c2}
+.guide-btns{flex-wrap:wrap}
+.poster-save{margin-top:6px;min-height:34px;font-size:12.5px}
+@media (min-height:561px){ .postcard.china-poster canvas{width:100%!important;max-width:560px!important;height:auto!important} }
+
+body.m-mode #chinaPanel{left:6px;right:6px;transform:none;width:auto;top:calc(var(--safeTop,96px) + 6px);bottom:calc(var(--safeBot,48px) + 6px);max-height:none;padding:12px}
+body.m-mode .cn-opt-grid{grid-template-columns:1fr;gap:6px;margin:8px 0}
+body.m-mode .cn-opt{min-height:52px;padding:7px 10px} body.m-mode .cn-opt b{font-size:12.5px} body.m-mode .cn-opt small{font-size:11px}
+body.m-mode #chinaPanel h3{font-size:17px} body.m-mode .cn-p-sub{font-size:11.5px;line-height:1.45;margin-bottom:6px}
+body.m-mode .cn-p-btns{bottom:-12px;padding-top:8px} body.m-mode .cn-p-btns button{min-height:42px;padding:7px 10px;font-size:13px;flex:1}
+body.m-mode .cn-bar input[type=range]{touch-action:none}
+body.t-mode #chinaPanel{width:min(720px,calc(100vw - 28px));top:calc(var(--safeTop,80px) + 10px);transform:translateX(-50%);max-height:calc(100dvh - var(--safeTop,80px) - var(--safeBot,24px) - 24px)}
+body.t-mode .china-ctl button{min-height:44px} body.t-mode .cn-mode{min-height:48px} body.t-mode .cn-opt{min-height:68px} body.t-mode .cn-steps button{min-width:46px;min-height:44px}
+body.t-mode .map-filters .mf{min-height:44px;font-size:14px;padding:8px 16px}
+body.t-mode .china-banner .cb-text small{white-space:normal}
+body.m-mode .china-banner{max-width:100%;padding:8px 10px;margin:10px 0 4px}
+body.m-mode .china-banner .cb-text b{font-size:14px} body.m-mode .china-banner .cb-text small{font-size:10.5px}
+body.m-mode .cn-fine{font-size:11px} body.m-mode .cn-bar output{min-width:64px;font-size:12px}
+
+@media (max-height:560px){
+  #chinaPanel{max-height:calc(100dvh - 12px);padding:10px 14px}
+  body.m-mode #chinaPanel{top:calc(var(--safeTop,60px) + 4px);bottom:6px}
+  #chinaPanel h3{font-size:17px;margin-bottom:3px} .cn-p-sub{font-size:11.5px;margin-bottom:6px}
+  .cn-opt-grid{gap:5px;margin:6px 0} .cn-opt{min-height:44px;padding:5px 8px} .cn-opt b{font-size:12px} .cn-opt small{font-size:10.5px}
+  .cn-p-btns{margin-top:6px;padding-top:6px;bottom:-10px}
+}
+
+/* Result card column wrappers are transparent (display:contents) for classic/relay cards,
+ * and become a 2-column layout only on China result cards. */
+.cr-mid,.cr-left,.cr-right{display:contents}
+#resultCard.china-card{max-width:960px;padding:18px 26px 18px;border-color:rgba(245,200,110,.38)}
+#resultCard.china-card .cr-mid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);column-gap:22px;align-items:start;margin-top:6px}
+#resultCard.china-card:not(.has-poster) .cr-mid{display:block}
+#resultCard.china-card .cr-left{display:flex;flex-direction:column;min-width:0}
+#resultCard.china-card .cr-right{display:block;min-width:0}
+#resultCard.china-card .verdict{font-size:25px}
+#resultCard.china-card .stars{font-size:24px;margin:4px 0 5px}
+#resultCard.china-card #resText{margin:2px 0;font-size:13.5px;line-height:1.5}
+#resultCard.china-card .stats{grid-template-columns:repeat(2,1fr);gap:5px;margin:4px 0}
+#resultCard.china-card:not(.has-poster) .stats{grid-template-columns:repeat(4,1fr)}
+#resultCard.china-card .stats div{padding:6px 8px}
+#resultCard.china-card .stats span{font-size:11px}
+#resultCard.china-card .stats b{font-size:12.5px}
+#resultCard.china-card .fact{font-size:12px;line-height:1.5;padding:7px 10px;margin-top:6px}
+#resultCard.china-card .postcard{margin-top:0;padding:8px}
+#resultCard.china-card .postcard canvas{display:block;width:100%;max-width:400px;height:auto;margin:0 auto}
+#resultCard.china-card .poster-save{display:block;margin:8px auto 0;min-height:36px;padding:6px 16px;font-size:12.5px}
+body.t-mode #resultCard.china-card .poster-save{min-height:44px}
+#resultCard.china-card .ach{margin-top:8px}
+#resultCard.china-card .scinote{margin-top:8px}
+@media (max-width:680px){
+  #resultCard.china-card .cr-mid{grid-template-columns:1fr;row-gap:6px}
+  #resultCard.china-card .postcard{margin-top:4px}
+  #resultCard.china-card .postcard canvas{max-width:290px}
+  #resultCard.china-card .stats,#resultCard.china-card:not(.has-poster) .stats{grid-template-columns:repeat(2,1fr)}
+}
+#resultCard.china-card .btns{margin-top:14px;padding-top:12px;border-top:1px solid rgba(245,200,110,.2);justify-content:center}
+#btnGuide{flex:none;white-space:nowrap}
+#topbar .mission span{display:block;max-width:300px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#objChip{max-width:28vw;min-width:0}
+#objText{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#statusChip{min-width:0}
+#statusChip .st-txt{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media (max-height:560px){
+  #resultCard.china-card .cr-mid{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);row-gap:4px}
+  #resultCard.china-card .stats,#resultCard.china-card:not(.has-poster) .stats{grid-template-columns:repeat(2,1fr)}
+  #resultCard.china-card .postcard canvas{max-width:260px}
+  #resultCard.china-card #resText{font-size:12px;line-height:1.35}
+  #resultCard.china-card .ach div{padding:3px 9px;font-size:11.5px}
+  #resultCard.china-card .poster-save{margin-top:4px;min-height:32px}
+}
+
 @media (prefers-reduced-motion:reduce){ .chip.pulse{animation:none} button{transition:none} .screen.show{animation:none} }

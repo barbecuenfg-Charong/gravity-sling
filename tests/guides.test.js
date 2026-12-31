@@ -34,7 +34,7 @@ test('guides: every relay example really wins under the physics kernel', () => {
 });
 
 test('guides: every classic reference offered for one-click fill really wins', () => {
-  for (const l of LEVELS.filter(x => x.model !== 'relay' && !x.sandbox)) {
+  for (const l of LEVELS.filter(x => !x.model && !x.track && !x.sandbox)) {
     const g = guideFor(l, starsFor(l));
     assert.equal(typeof g.example, 'string');
     if (!g.canRefill) continue;

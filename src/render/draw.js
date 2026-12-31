@@ -820,6 +820,7 @@ function createRenderer(canvas) {
     }
     drawOrbits(view);
     drawRings(view);
+    if (typeof view.customBg === 'function') view.customBg({ ctx, W, H, proj, time, reduced });
     drawRelay(view);
     drawTrail(view.traj, view.upto || 0);
     drawPreview(view);
@@ -828,6 +829,7 @@ function createRenderer(canvas) {
     const probeAt = drawProbe(view);
     drawAim(view);
     drawRelayTop(view);
+    if (typeof view.customFg === 'function') view.customFg({ ctx, W, H, proj, time, reduced });
     effects(dt, view);
     ctx.restore();
     void probeAt;

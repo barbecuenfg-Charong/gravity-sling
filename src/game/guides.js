@@ -3,6 +3,7 @@
  * first-time briefing and the "fill reference plan" button all speak from one place.
  * All numeric bands below come from the shipped calibration or the solver's scan (design.md 14.2). */
 const { DAYS, KMS } = require('../core/units.js');
+const { chinaGuideFor } = require('./chinaGuides');
 
 /** Fillable reference parameters for the relay chapter (G01–G05). `k` is the burn to pick at Jupiter's rim. */
 const RELAY_EXAMPLE = {
@@ -133,6 +134,10 @@ function classicGuide(level, stars) {
       goal = '飞进小行星的到达范围（0.12 AU）且相对小行星的速度不超过 3 km/s——要“温柔地相遇”，不是越快越好。';
       tips = ['看的是「相对速度」，不是你离太阳多快：探测器高速冲过小行星会超过 3 km/s。', '把初速度拖小一点，让椭圆轨道的远点刚好落在小行星轨道附近——远点附近你的速度最慢，与小行星速度最接近。', '路线进入小行星引力圈后，顶部状态条会直接报到达时的相对速度，配合时间条（[ / ] 微调一天）把相对速度压到 3 km/s 以下。'];
       break;
+    case 'Z01':
+      goal = '追上小行星 2016HO3（进入相遇范围 ≤0.10 AU），并把到达时的相对速度压到 ≤2.8 km/s——只有“近”不够，还要“同速”。';
+      tips = ['先用底部「出发日期」滑块或 ±天 按钮选窗口（推荐第 10–30 天附近试），让路线在到达时正好遇上小行星。', '太快的轨道即使变绿靠近也会因相对速度超标变回黄色；把速度稍微调小、让轨道远点靠近小行星轨道高度，相对速度就下来了。', '若只差一点点，可在飞行途中暂停并做一次小点火修正。'];
+      break;
     case '4-1':
       goal = '把探测器送进土星轨道旁的虫洞口（距虫洞口 0.60 AU 以内即判定穿门）。虫洞没有碰撞表面，穿过即算成功。';
       tips = ['虫洞位置固定不动，所以本关没有时间条（出发日不影响虫洞位置）。', '路线经过木星背后顺路借力可以省燃料，也可以直接从地球轨道甩向 9.3 AU 的虫洞口。拖到预测线穿过虫洞口标记后微调方向。', '路程好几年，发射后按 S 或点「快进」跳到穿门时刻。'];
@@ -177,6 +182,7 @@ function guideFor(level, stars) {
     const s = SPEC[level.id];
     return { goal: s.goal, steps: s.steps, tips: s.tips, success: s.success, example: s.example, canRefill: true, relayExample: RELAY_EXAMPLE[level.id] || null };
   }
+  if (level.track === 'china') return chinaGuideFor(level, () => classicGuide(level, stars));
   return classicGuide(level, stars);
 }
 

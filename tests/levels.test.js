@@ -13,13 +13,13 @@ const save = require('../src/game/save.js');
 const fly = (level, ref) => GS.simulate(level, aim.planFromDv(GS.compileLevel(level), ref.t0, ref.dv, ref.phi, ref.corrections || []));
 const travelled = (tr, k) => { let acc = 0; for (let j = 1; j <= k; j++) acc += Math.hypot(tr.X[j] - tr.X[j - 1], tr.Y[j] - tr.Y[j - 1]); return acc; };
 
-const CLASSIC = LEVELS.filter(l => !l.sandbox && l.model !== 'relay');          // the relay chapter (G01-G05) has its own tests
+const CLASSIC = LEVELS.filter(l => !l.sandbox && !l.model && !l.track);          // original 10 classic levels; relay & China tracks have their own tests
 
-test('the relay chapter first, then ten classic levels and a sandbox; ids unique, ordered G01 .. G05, 1-1 .. 3-2 .. 4-3 .. S-1', () => {
-  assert.equal(LEVELS.length, 16);
-  assert.equal(new Set(LEVELS.map(l => l.id)).size, 16);
-  assert.deepEqual(LEVELS.map(l => l.id), ['G01', 'G02', 'G03', 'G04', 'G05', '1-1', '1-2', '1-3', '2-1', '2-2', '3-1', '3-2', '4-1', '4-2', '4-3', 'S-1']);
-  assert.deepEqual(LEVELS.filter(l => !l.sandbox).map(l => l.chapter), [0, 0, 0, 0, 0, 1, 1, 1, 2, 2, 3, 3, 4, 4, 4], 'the relay chapter, then four classic chapters, in order');
+test('campaign order: relay (5), China track (3), ten classic levels and a sandbox; ids unique', () => {
+  assert.equal(LEVELS.length, 19);
+  assert.equal(new Set(LEVELS.map(l => l.id)).size, 19);
+  assert.deepEqual(LEVELS.map(l => l.id), ['G01', 'G02', 'G03', 'G04', 'G05', 'Z01', 'Z02', 'Z03', '1-1', '1-2', '1-3', '2-1', '2-2', '3-1', '3-2', '4-1', '4-2', '4-3', 'S-1']);
+  assert.deepEqual(LEVELS.filter(l => !l.sandbox).map(l => l.chapter), [0, 0, 0, 0, 0, 'C', 'C', 'C', 1, 1, 1, 2, 2, 3, 3, 4, 4, 4], 'relay, China track, then four classic chapters');
   assert.ok(LEVELS.filter(l => !l.sandbox).every(l => l.brief && l.teach.length >= 2 && l.hint && l.objectiveText && (l.model === 'relay' || l.winText) && l.fact), 'every level carries its briefing and knowledge card');
   // chapter 4 is a homage: the names are the film's, the numbers are the game's own (and say so)
   for (const l of LEVELS.filter(l => l.chapter === 4)) assert.ok(l.probe === '永恒号' && /星际穿越/.test(l.fact.text), l.id + ': the card names the film the chapter borrows from');

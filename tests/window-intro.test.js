@@ -7,7 +7,7 @@ const { guideFor } = require('../src/game/guides.js');
 const aim = require('../src/game/aim.js');
 
 test('出发日期教学：所有带时间条（window）的任务关必须在简报/教学/提示里明确教「出发日期」和具体操作方法', () => {
-  const withWindow = LEVELS.filter(l => l.window && l.model !== 'relay');
+  const withWindow = LEVELS.filter(l => l.window && !l.model && !l.track);
   assert.ok(withWindow.length >= 4, 'expected window levels 1-2, 1-3, 3-2, 4-2');
   for (const l of withWindow) {
     const all = [l.brief, ...(l.teach || []), l.hint || ''].join('\n');

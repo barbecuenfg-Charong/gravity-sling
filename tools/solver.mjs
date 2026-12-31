@@ -1,6 +1,7 @@
 // Level solver: proves every level is solvable, measures how forgiving it is, and writes the
 // reference solutions + star thresholds the game ships with.
-//   node tools/solver.mjs [levelId ...]      (default: all levels)
+//   node tools/solver.mjs [levelId ...]      (default: classic non-sandbox levels + Z01; relay/custom-model levels excluded)
+//   China Z02 (sample) and Z03 (return) use their own kernels and are calibrated by tools/calibrate-china.mjs -> chinaCalibration.json.
 // Outputs: evidence/solvability/<id>.json + <id>.png, and src/game/calibration.json
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
@@ -18,6 +19,7 @@ const gridOf = (n, mags) => dirs(n).flatMap(deg => mags.map(mag => [deg, mag]));
 
 const BURN_GRID = [0.1, 0.15, 0.2, 0.26, 0.33, 0.42, 0.53, 0.67, 0.85, 1.1, 1.4, 1.8, 2.3];
 const CFG = {
+  'Z01': { phi: [-36, 36, 2], nDv: 32, t0: 19, target: 'hao' },   // 中国深空 · 羲和·追星：伴飞窗口与低速相遇
   '1-1': { phi: [-40, 60, 2], nDv: 30, t0: 1, target: null },
   '1-2': { phi: [-30, 90, 2.5], nDv: 16, t0: 21, target: 'jupiter' },
   '1-3': { phi: [-30, 110, 2.5], nDv: 18, t0: 10, target: 'jupiter' },
@@ -225,7 +227,7 @@ async function solve(level) {
 
 async function main() {
   const ids = process.argv.slice(2);
-  const levels = LEVELS.filter(l => !l.sandbox && l.model !== 'relay' && (!ids.length || ids.includes(l.id)));   // the relay chapter is verified against its reference data instead
+  const levels = LEVELS.filter(l => !l.sandbox && !l.model && (!ids.length || ids.includes(l.id)));   // only classic-model levels use this launch-grid solver
   fs.mkdirSync('evidence/solvability', { recursive: true });
   const calibPath = 'src/game/calibration.json';
   const calib = fs.existsSync(calibPath) ? JSON.parse(fs.readFileSync(calibPath, 'utf8')) : {};

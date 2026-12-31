@@ -264,5 +264,28 @@
   "flightYears": 2.549,
   "reachable": 0.1143,
   "fixedTimeBasin": 0.1143
+ },
+ "Z01": {
+  "par": 1.6,
+  "two": 2.2,
+  "three": 1.9,
+  "q25Fuel": 1.828,
+  "medianFuel": 2.109,
+  "corrections": 0,
+  "reference": {
+   "t0": 0,
+   "dv": 1.546875,
+   "phi": -12,
+   "corrections": []
+  },
+  "typical": {
+   "t0": 0,
+   "dv": 2.109375,
+   "phi": -32,
+   "corrections": []
+  },
+  "flightYears": 0.511,
+  "reachable": 0.2568,
+  "fixedTimeBasin": 0.0887
  }
 }

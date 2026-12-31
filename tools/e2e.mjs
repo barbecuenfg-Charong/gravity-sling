@@ -199,6 +199,14 @@ async function desktop() {
   (report.viewports = report.viewports || []).push('1280x720');
   const want = n => !only || n.includes(only);
   const run = (n, f) => (want(n) ? f() : Promise.resolve());
+  // The star map now has 7 chapters (relay + China + classic 4 + sandbox); later chapters sit inside
+  // the scrollable #chapters list, so bring a card into the scrollport like a player scrolling the list,
+  // then run the strict clickSelector hit-target check unchanged.
+  const clickMapLevel = async id => {
+    await cdp.eval(`(() => { const e = document.querySelector('.lvl[data-id="${id}"]'); if (e) e.scrollIntoView({ block: 'nearest' }); })()`);
+    await sleep(180);
+    return cdp.clickSelector(`.lvl[data-id="${id}"]`);
+  };
 
   await run('tutorial', () => step('① 双击打开：单文件离线启动，标题页 + 实况演示，零异常', async () => {
     await open('');
@@ -501,7 +509,7 @@ async function desktop() {
     return { outcome: res.outcome.type, years: +res.outcome.t.toFixed(2), cross60: +(res.outcome.crossT || 0).toFixed(2), achievements: card.ach.map(t => t.slice(0, 12)), next: st.level };
   }));
 
-  await run('relay', () => step('㉖ 存档与星图：旧存档（没有第一章的段落）照常读入，「开始」让老玩家接着玩经典关；星图上第一章在前、经典章节在后、16 关；带壮举的存档刷新后仍在；读不出来的存档另存备份并提示', async () => {
+  await run('relay', () => step('㉖ 存档与星图：旧存档（没有第一章的段落）照常读入，「开始」让老玩家接着玩经典关；星图上序章、中国深空在前、经典章节在后、共 19 关；带壮举的存档刷新后仍在；读不出来的存档另存备份并提示', async () => {
     const OLD = JSON.stringify(JSON.stringify({ version: 1, progress: { '1-1': { stars: 3, tries: 2, bestFuel: 12.6 }, '1-2': { stars: 2, tries: 3, bestFuel: 15.1 } }, settings: { sound: false, reducedMotion: true }, cards: ['1-1'], seenBrief: ['1-1', '1-2'] }));
     await open('', false);
     await cdp.eval(`localStorage.setItem('gravity-sling.save', ${OLD})`);
@@ -514,7 +522,7 @@ async function desktop() {
     await cdp.eval('window.__GS.map()'); await sleep(600);
     const map = await cdp.eval(`({ titles: [...document.querySelectorAll('#chapters .chapter h3')].map(e => e.textContent), n: document.querySelectorAll('#chapters .lvl').length, sub: document.querySelector('#mapSub').textContent,
       open: ['G01', 'G02', '1-1', '1-2', '1-3', '4-1'].filter(id => document.querySelector('.lvl[data-id="' + id + '"]').getAttribute('aria-disabled') !== 'true'), first: document.querySelector('.lvl[data-id="G01"] .stars') ? document.querySelector('.lvl[data-id="G01"] .stars').textContent : document.querySelector('.lvl[data-id="G01"]').textContent.replace(/\\s+/g, ' ').slice(0, 60) })`);
-    check(map.titles.length === 6 && map.titles[0] === '序章 · 借力远航' && map.titles[1] === '经典 · 第一章 逃逸线' && map.titles[5] === '自由飞行' && map.n === 16, 'the star map: ' + JSON.stringify(map.titles) + ' n=' + map.n);
+    check(map.titles.length === 7 && map.titles[0] === '序章 · 借力远航' && map.titles[1] === '中国深空 · 山海问天' && map.titles[2] === '经典 · 第一章 逃逸线' && map.titles[6] === '自由飞行' && map.n === 19, 'the star map: ' + JSON.stringify(map.titles) + ' n=' + map.n);
     check(map.open.join() === 'G01,1-1,1-2,1-3' && /★ 5 \/ 30/.test(map.sub), 'unlocked: the first level of the chapter and the classic run so far; stars are still counted over the classic levels: ' + JSON.stringify(map));
     await shot('R6-map-old-save');
     const NEW = JSON.stringify(JSON.stringify({ version: 1, progress: { G01: { stars: 1, tries: 2 }, '1-1': { stars: 3, tries: 1, bestFuel: 12.6 } }, settings: { sound: false, reducedMotion: true }, cards: ['G01', '1-1'], seenBrief: ['G01', '1-1'],
@@ -526,7 +534,7 @@ async function desktop() {
     const feats = await cdp.eval(`({ sub: document.querySelector('#mapSub').textContent, g01: document.querySelector('.lvl[data-id="G01"]').textContent.replace(/\\s+/g, ' '), g04: document.querySelector('.lvl[data-id="G04"]').getAttribute('aria-disabled') === 'true' })`);
     check(st.progress.G01 && st.progress.G01.stars === 1 && /壮举 2 \/ 4/.test(feats.sub) && /已完成 · 最佳 −20° · 不点火/.test(feats.g01) && feats.g04 === true, 'the chapter\'s records survive a reload; the map counts the feats and shows the best plan: ' + JSON.stringify(feats));
     await sleep(300); await shot('R6-map-feats');
-    await cdp.clickSelector('.lvl[data-id="G01"]'); await sleep(500);
+    await clickMapLevel('G01'); await sleep(500);
     st = await state();
     check(st.level === 'G01' && st.screen === 'aim' && st.relay.phase === 'plan', 'a level whose briefing was seen opens straight into planning: ' + JSON.stringify([st.level, st.screen]));
     const readout = await cdp.eval(`document.querySelector('#readout').textContent.replace(/\\s+/g, ' ')`);
@@ -627,11 +635,11 @@ async function desktop() {
     const closeBox = await cdp.eval(`(() => { const r = document.querySelector('#btnCardsClose').getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)]; })()`);
     check(closeBox[1] >= 0 && closeBox[3] <= 720 && closeBox[0] >= 0 && closeBox[2] <= 1280, 'the cards dialog must keep its 完成 button in view without scrolling (the tenth card used to push it below the fold): ' + closeBox);
     const cards = await cdp.eval(`[...document.querySelectorAll('#cardList .fact')].map(e => [e.classList.contains('locked'), e.textContent.slice(0, 40)])`);
-    check(cards.length === 15 && cards[5][0] === false && /先驱者 10 号/.test(cards[5][1]) && cards.slice(0, 5).every(c => c[0]) && cards.slice(6).every(c => c[0]), 'only the 1-1 knowledge card should be revealed (the five cards of the first chapter come first): ' + JSON.stringify(cards.map(c => c[0])));
+    check(cards.length === 18 && cards[8][0] === false && /先驱者 10 号/.test(cards[8][1]) && cards.slice(0, 8).every(c => c[0]) && cards.slice(9).every(c => c[0]), 'only the 1-1 knowledge card should be revealed (relay then China cards come before classic): ' + JSON.stringify(cards.map(c => c[0])));
     await cdp.clickSelector('#btnCardsClose'); await sleep(250);
     // navigation: a locked card answers with what unlocks it (it is not a dead disabled button),
     // and the map has a visible way back to the title for pointer players (it used to be Esc-only)
-    await cdp.clickSelector('.lvl[data-id="1-3"]'); await sleep(300);
+    await clickMapLevel('1-3'); await sleep(300);
     const lockToast = await cdp.eval(`document.querySelector('#toast').textContent`);
     check((await state()).screen === 'map' && /先完成「偷速度」/.test(lockToast), 'a locked card must say what unlocks it: ' + lockToast);
     await cdp.clickSelector('#btnMapTitle'); await sleep(350);
@@ -642,7 +650,7 @@ async function desktop() {
   }));
 
   await run('1-2', () => step('⑦ 星图点选 1-2 → 简报 → 规划：同样的推力第 0 天不成立，真实点击时间条到参考出发日路线变绿', async () => {
-    await cdp.clickSelector('.lvl[data-id="1-2"]'); await sleep(300);
+    await clickMapLevel('1-2'); await sleep(300);
     let st = await state();
     check(st.screen === 'brief' && st.level === '1-2', 'expected the 1-2 briefing');
     await shot('13-brief-1-2');
@@ -1003,10 +1011,10 @@ async function desktop() {
     return { brakeKms: 2.4, draftStatus: mid.status, verdict: res.verdict, text: text.replace(/\n/g, ' / ') };
   }));
 
-  await run('cards', () => step('⑭e 科普卡十五张全开（按通关后的存档预置）：列表在卡片内滚动，「完成」按钮不出视口', async () => {
+  await run('cards', () => step('⑭e 科普卡十八张全开（按通关后的存档预置）：列表在卡片内滚动，「完成」按钮不出视口', async () => {
     // every other scenario opens its level with a wiped save, so "the campaign is over" is put into
     // localStorage the way the game itself leaves it: a card for each level that has one
-    const ALL = ['G01', 'G02', 'G03', 'G04', 'G05', '1-1', '1-2', '1-3', '2-1', '2-2', '3-1', '3-2', '4-1', '4-2', '4-3'];
+    const ALL = ['G01', 'G02', 'G03', 'G04', 'G05', 'Z01', 'Z02', 'Z03', '1-1', '1-2', '1-3', '2-1', '2-2', '3-1', '3-2', '4-1', '4-2', '4-3'];
     const seeded = JSON.stringify(JSON.stringify({ version: 1, progress: {}, settings: { sound: false, reducedMotion: true }, cards: ALL, seenBrief: ALL }));
     await open('', false);                            // localStorage only exists once the game page is up
     await cdp.eval(`localStorage.setItem('gravity-sling.save', ${seeded})`);
@@ -1052,7 +1060,7 @@ async function desktop() {
     await open('');
     await cdp.eval('window.__GS.map()'); await sleep(500);
     const map = await cdp.eval(`({ titles: [...document.querySelectorAll('#chapters .chapter h3')].map(e => e.textContent), locked: document.querySelector('.lvl[data-id="4-1"]').getAttribute('aria-disabled') === 'true', n: document.querySelectorAll('#chapters .lvl').length })`);
-    check(map.titles.length === 6 && map.titles[0] === '序章 · 借力远航' && map.titles[4] === '经典 · 第四章 星际穿越' && map.titles[5] === '自由飞行' && map.n === 16 && map.locked === true, 'the star map must carry the first chapter, then chapter 4 after chapter 3, locked on a fresh save: ' + JSON.stringify(map));
+    check(map.titles.length === 7 && map.titles[0] === '序章 · 借力远航' && map.titles[1] === '中国深空 · 山海问天' && map.titles[5] === '经典 · 第四章 星际穿越' && map.titles[6] === '自由飞行' && map.n === 19 && map.locked === true, 'the star map carries relay, China, classic chapters and sandbox: ' + JSON.stringify(map));
     await open('level=4-1');                                     // a fresh save again: the briefing comes first
     let st = await state();
     check(st.screen === 'brief' && st.level === '4-1', 'expected the 4-1 briefing, got ' + JSON.stringify([st.screen, st.level]));

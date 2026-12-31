@@ -13,10 +13,13 @@ const VERSION = 1;
  * achievements (they are about what happened) but not plans tuned to numbers that no longer apply. */
 const RELAY_RULES = 1;
 const ACHIEVEMENT_IDS = ['assist', 'letter', 'double', 'solo'];
+const CHINA_RULES = 1;
+const CHINA_FEAT_IDS = ['companion', 'gather', 'return', 'skip', 'anchor_best'];
 
 function blank() {
   return { version: VERSION, progress: {}, settings: { sound: true, reducedMotion: false }, cards: [], seenBrief: [],
-    relay: { rules: RELAY_RULES, achievements: [], best: {}, photo: {}, last: {} } };
+    relay: { rules: RELAY_RULES, achievements: [], best: {}, photo: {}, last: {} },
+    china: { rules: CHINA_RULES, feats: [], best: {}, records: {} } };
 }
 
 function valid(d) {
@@ -63,6 +66,10 @@ function normalize(d) {
     last: plans(rv.last),
   };
   if (!sameRules && hadPlans) out.relay.reset = true;     // said once to the player: records made under other rules
+  const cv = d.china && typeof d.china === 'object' ? d.china : {}, csame = cv.rules === CHINA_RULES;
+  const cleanMap = src => { const o = {}; if (!src || typeof src !== 'object') return o; for (const k of Object.keys(src)) if (src[k] && typeof src[k] === 'object') o[k] = src[k]; return o; };
+  out.china = { rules: CHINA_RULES, feats: ids(cv.feats).filter(f => CHINA_FEAT_IDS.includes(f)),
+    best: csame ? cleanMap(cv.best) : {}, records: cleanMap(cv.records) };
   return out;
 }
 
@@ -139,4 +146,4 @@ function record(data, levelId, rec) {
   return p;
 }
 
-module.exports = { KEY, VERSION, blank, normalize, load, store, encode, decode, record };
+module.exports = { KEY, VERSION, CHINA_RULES, CHINA_FEAT_IDS, blank, normalize, load, store, encode, decode, record };
